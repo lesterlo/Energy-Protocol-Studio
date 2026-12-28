@@ -1,0 +1,38 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Energy Protocol Tester" Manufacturer="Energy Protocol Tester"
+           Version="$(Version)" Scope="perMachine" InstallerVersion="500"
+           UpgradeCode="910D624F-B843-40C3-983A-D3BC779B99CD">
+    <!-- Development builds may share the same numeric Cargo version. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer Energy Protocol Tester is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="EnergyProtocolTester.exe" SourceFile="$(Payload)\app.ico" />
+    <Property Id="ARPPRODUCTICON" Value="EnergyProtocolTester.exe" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Energy Protocol Tester" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Desktop" Title="Energy Protocol Tester" Level="1">
+      <ComponentGroupRef Id="DesktopFiles" />
+    </Feature>
+    <ComponentGroup Id="DesktopFiles" Directory="INSTALLFOLDER">
+      <Component Id="DesktopApp">
+        <File Id="Application" Source="$(Payload)\energy-protocol-tester.exe" KeyPath="yes">
+          <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Advertise="yes"
+                    Name="Energy Protocol Tester" WorkingDirectory="INSTALLFOLDER"
+                    Icon="EnergyProtocolTester.exe" />
+        </File>
+      </Component>
+      <Files Include="$(Payload)\*.dll" />
+      <Component><File Source="$(Payload)\LICENSE" /></Component>
+      <Component><File Source="$(Payload)\NOTICE" /></Component>
+      <Component><File Source="$(Payload)\Apache-2.0" /></Component>
+      <Component><File Source="$(Payload)\EDL-1.0" /></Component>
+      <Component><File Source="$(Payload)\MIT" /></Component>
+      <Component><File Source="$(Payload)\GPL-2.0" /></Component>
+      <Component><File Source="$(Payload)\GCC-exception-2.0" /></Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

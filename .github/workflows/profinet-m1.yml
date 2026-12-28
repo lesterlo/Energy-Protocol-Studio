@@ -1,0 +1,50 @@
+name: PROFINET M1 in-process tests
+
+on:
+  push:
+    paths:
+      - 'scripts/profinet-m1/**'
+      - '.github/workflows/profinet-m1.yml'
+  pull_request:
+    paths:
+      - 'scripts/profinet-m1/**'
+      - '.github/workflows/profinet-m1.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  controller:
+    # No physical interface is opened. Native hardware acceptance is separate.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            machine: x86_64
+            target: linux/amd64
+          - os: macos-15
+            machine: arm64
+            target: darwin/arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: scripts/profinet-m1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: scripts/profinet-m1/go.mod
+          cache-dependency-path: scripts/profinet-m1/go.sum
+      - name: Check native host and Go target
+        run: |
+          test "$(uname -m)" = "${{ matrix.machine }}"
+          test "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" = "${{ matrix.target }}"
+          test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.target }}"
+      - run: go mod download
+      - run: go mod verify
+      - run: go test -mod=readonly -count=1 -v

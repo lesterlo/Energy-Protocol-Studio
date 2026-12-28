@@ -1,0 +1,20 @@
+[package]
+name = "ui-egui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui = { workspace = true, features = ["color-hex"] }
+egui-phosphor = "0.15"
+egui_extras = { version = "0.38", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+rfd = "0.18"
+engine = { path = "../engine" }
+mcp = { path = "../mcp" }
+
+[dev-dependencies]
+tempfile = "3"

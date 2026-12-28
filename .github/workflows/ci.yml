@@ -1,0 +1,173 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: false
+      - name: Check repository history
+        env:
+          EPT_PRIVACY_TERMS: ${{ github.event_name == 'push' && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch && secrets.EPT_PRIVACY_TERMS || '' }}
+        run: python3 scripts/check_privacy.py --history
+      - name: Test privacy checks and Git hooks
+        run: python3 scripts/test_privacy.py
+
+  desktop:
+    needs: privacy
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+        package:
+          - ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: true
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake make gcc binutils perl openssl ca-certificates pkg-config \
+            libwayland-dev libxkbcommon-dev libx11-dev python3 iproute2 util-linux
+      - name: Install Linux packaging dependencies
+        if: matrix.package && runner.os == 'Linux'
+        run: sudo apt-get install -y squashfs-tools curl dpkg-dev desktop-file-utils
+      - name: Prepare macOS OpenSSL build and test tools
+        if: runner.os == 'macOS'
+        run: |
+          make --version
+          perl --version
+          brew list --versions openssl@3 || brew install openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+      - name: Prepare Windows x64 MSVC and Npcap headers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Keep vendored OpenSSL build paths below the Windows path limit.
+          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\ept" >> $env:GITHUB_ENV
+          # Leave space for the release build after workspace tests.
+          "CARGO_PROFILE_DEV_DEBUG=0" >> $env:GITHUB_ENV
+          "CARGO_PROFILE_TEST_DEBUG=0" >> $env:GITHUB_ENV
+          "CARGO_INCREMENTAL=0" >> $env:GITHUB_ENV
+          "OPENSSL_SRC_PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
+          & 'C:\Strawberry\perl\bin\perl.exe' --version
+          openssl version
+          cmake --version
+          $archive = "$env:RUNNER_TEMP\npcap-sdk.zip"
+          Invoke-WebRequest https://npcap.com/dist/npcap-sdk-1.17.zip -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'ab7e1a6cb8d07427e0071ec11be380bd9d2bb19ae6ab3f5ede0698c301638258') {
+            throw 'Npcap SDK checksum mismatch'
+          }
+          $sdk = "$env:RUNNER_TEMP\npcap"
+          Expand-Archive $archive -DestinationPath $sdk
+          "NPCAP_SDK_DIR=$sdk" >> $env:GITHUB_ENV
+          rustup set default-host x86_64-pc-windows-msvc
+      - name: Select stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup override set stable
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
+      - run: cargo test --locked --workspace --all-features
+      - name: Test EtherNet/IP against OpENer on isolated loopback
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: scripts/test-opener.sh --sudo-netns
+      - if: ${{ !matrix.package && runner.os != 'Windows' }}
+        run: cargo build --locked --release -p energy-protocol-tester
+      - if: matrix.package && runner.os == 'Linux'
+        run: scripts/package-linux.sh
+      - if: matrix.package && runner.os == 'macOS'
+        run: scripts/package-macos.sh
+      - name: Build, install, upgrade and remove the Windows x64 MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet tool install wix --version 7.0.1 --tool-path "$env:RUNNER_TEMP\wix"
+          $env:PATH = "$env:RUNNER_TEMP\wix;$env:PATH"
+          ./scripts/package-windows.ps1 -TestInstall
+      - uses: actions/upload-artifact@v7
+        if: matrix.package
+        with:
+          name: packages-${{ matrix.os }}
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.dmg
+            dist/*.msi
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: desktop
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: true
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: dist
+          merge-multiple: true
+      - name: Verify packages and archive the source with both native libraries
+        shell: bash
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          packages=(
+            "energy-protocol-tester_${version}_amd64.deb"
+            "EnergyProtocolTester-$version-x86_64.AppImage"
+            "EnergyProtocolTester-$version-x64.msi"
+            "EnergyProtocolTester-$version-arm64.dmg"
+          )
+          diff -u <(printf '%s\n' "${packages[@]}" | sort) <(find dist -mindepth 1 -printf '%P\n' | sort)
+          for package in "${packages[@]}"; do test -s "dist/$package"; done
+
+          source_dir="EnergyProtocolTester-$version-source"
+          # Preserve the clean tagged build identity when rebuilding without .git.
+          printf '%s+0.g%.8s\n' "$version" "$(git rev-parse HEAD)" > "$RUNNER_TEMP/BUILD_VERSION"
+          git archive --prefix="$source_dir/" --add-file="$RUNNER_TEMP/BUILD_VERSION" HEAD > project.tar
+          tar -xOf project.tar "$source_dir/BUILD_VERSION" | cmp - "$RUNNER_TEMP/BUILD_VERSION"
+          for library in third_party/libiec61850 third_party/bacnet-stack; do
+            test -s "$library/CMakeLists.txt"
+            git -C "$library" archive --prefix="$source_dir/$library/" "$(git rev-parse "HEAD:$library")" > library.tar
+            tar --concatenate --file=project.tar library.tar
+          done
+          gzip -c project.tar > "dist/$source_dir.tar.gz"
+          cd dist
+          sha256sum "${packages[@]}" "$source_dir.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Create a draft release with the verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Energy Protocol Tester $GITHUB_REF_NAME" \
+            --notes "The source.tar.gz asset includes pinned libiec61850 and bacnet-stack sources. See the README for installation instructions. The Apple Silicon build is ad hoc signed and is not notarized. The unsigned Windows x64 MSI requires a separate Npcap installation only for live GOOSE capture." \
+            dist/*
+          gh release view "$GITHUB_REF_NAME" --json url,isDraft,assets > draft.json
+          jq -r '.url, .assets[].name' draft.json
+          jq -e '.isDraft and (.assets | length == 6 and all(.[]; .state == "uploaded"))' draft.json
+          diff -u <(find dist -type f -printf '%f\n' | sort) <(jq -r '.assets[].name' draft.json | sort)

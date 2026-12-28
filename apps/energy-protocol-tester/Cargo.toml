@@ -1,0 +1,21 @@
+[package]
+name = "energy-protocol-tester"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+ui-egui = { path = "../../crates/ui-egui" }
+engine = { path = "../../crates/engine" }
+mcp = { path = "../../crates/mcp" }
+directories = "6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+iec61850 = { path = "../../crates/iec61850", features = ["fixture"] }
+serde_json.workspace = true
+tempfile = "3"

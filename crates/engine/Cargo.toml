@@ -1,0 +1,27 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+bacnet = { path = "../bacnet" }
+crc = "3"
+base64 = "0.22"
+rustls-native-certs = "0.8"
+mqtt5 = { version = "=0.56.0", default-features = false, features = ["broker", "transport-websocket"] }
+paho-mqtt = { version = "=0.14.2", default-features = false, features = ["bundled", "vendored-ssl"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync", "net", "macros"] }
+serialport = { version = "4.10", default-features = false }
+csv = "1"
+quick-xml = "0.41"
+iec61850 = { path = "../iec61850" }
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+time = { version = "0.3", features = ["formatting"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+iec61850 = { path = "../iec61850", features = ["fixture"] }

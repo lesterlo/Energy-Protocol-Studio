@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Energy Protocol Tester
+Comment=Inspect MQTT, EtherNet/IP, BACnet, Modbus and IEC 61850 devices
+Exec=energy-protocol-tester
+Icon=energy-protocol-tester
+Terminal=false
+StartupWMClass=Energy Protocol Tester
+Categories=Network;
+Keywords=MQTT;Broker;EtherNet/IP;CIP;BACnet;MS/TP;Modbus;TCP;RTU;IEC 61850;MMS;IED;SCL;GOOSE;RCB;

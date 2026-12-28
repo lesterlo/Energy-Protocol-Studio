@@ -1,0 +1,14 @@
+[package]
+name = "bacnet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+cxx = "1"
+serialport = { version = "4.10", default-features = false }
+
+[build-dependencies]
+cmake = "0.1"
+cxx-build = "1"

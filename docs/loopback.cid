@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Offline hints for the project's loopback fixture. The live directory is authoritative. -->
+<SCL xmlns="http://www.iec.ch/61850/2003/SCL">
+  <Header id="Loopback"/>
+  <IED name="Synthetic">
+    <AccessPoint name="Test">
+      <Server>
+        <LDevice inst="LD0">
+          <LN0 lnClass="LLN0" inst=""/>
+          <LN lnClass="GGIO" inst="1">
+            <DataSet name="Events">
+              <FCDA ldInst="LD0" lnClass="GGIO" lnInst="1" doName="Values" daName="mag" fc="MX"/>
+              <FCDA ldInst="LD0" lnClass="GGIO" lnInst="1" doName="Values" daName="flag" fc="MX"/>
+            </DataSet>
+            <ReportControl name="Events" confRev="1" datSet="Events" rptID="Live" buffered="false">
+              <RptEnabled max="1"/>
+            </ReportControl>
+            <ReportControl name="Buffered" confRev="1" datSet="Events" rptID="Buffered" buffered="true">
+              <RptEnabled max="1"/>
+            </ReportControl>
+          </LN>
+        </LDevice>
+      </Server>
+    </AccessPoint>
+  </IED>
+</SCL>

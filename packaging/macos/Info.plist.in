@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>energy-protocol-tester</string>
+    <key>CFBundleIconFile</key>
+    <string>EnergyProtocolTester.icns</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.EnergyProtocolTester.EnergyProtocolTester</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Energy Protocol Tester</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>@VERSION@</string>
+    <key>CFBundleVersion</key>
+    <string>@VERSION@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.developer-tools</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>@MINIMUM_OS@</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Connect to MQTT servers and host a test broker on networks you select. Discover and read EtherNet/IP and BACnet/IP devices on your local network. Connect to the IEC 61850 and Modbus TCP devices you specify to read data and send confirmed commands. Passively monitor IEC 61850 GOOSE messages on the Ethernet interface you select.</string>
+</dict>
+</plist>

@@ -1,0 +1,39 @@
+Energy Protocol Tester is distributed under the GNU General Public License
+version 3, without warranty. See the accompanying GPL text.
+https://github.com/lesterlo/Energy-Protocol-Studio
+
+This application statically links libiec61850 v1.6.3.
+Copyright 2013-2026 Michael Zillgith and contributors, including
+MZ Automation GmbH and Michael Clausen.
+Licensed under the GNU General Public License version 3 or later.
+https://github.com/mz-automation/libiec61850/tree/852d5ec6b7b434e9c7ddd1869a1959482cbe41a8
+
+The asn1c code included in libiec61850 carries the following notices.
+Copyright (c) 2003-2006 Lev Walkin <vlm@lionet.info>. All rights reserved.
+Copyright (c) 2003, 2004 X/IO Labs, xiolabs.com.
+Redistribution and modifications are permitted subject to BSD license.
+
+This application statically links selected parts of bacnet-stack 1.8.0.
+Copyright Steve Karg and the bacnet-stack contributors.
+https://github.com/bacnet-stack/bacnet-stack/tree/2b3179bee7699482a88a0638dd4bf514213d5acc
+The portable stack uses GPL-2.0-or-later WITH GCC-exception-2.0,
+MIT and the public domain dedication CC-PDDC. See the source files
+for individual notices and the bundled licenses for their terms.
+
+This application includes Eclipse Paho Rust 0.14.2, paho-mqtt-sys 0.11.1
+and Eclipse Paho C 1.3.17 under the Eclipse Distribution License v1.0,
+one of the two licenses offered in the upstream project NOTICE.
+Copyright (c) 2017-2026 Frank Pagliughi and contributors.
+Copyright (c) 2009-2026 IBM Corp., Ian Craggs, Diehl Metering,
+logi.cals GmbH, Wind River Systems, Inc., Roman Ondráček and others.
+Paho is a trademark of the Eclipse Foundation.
+https://github.com/eclipse-paho/paho.mqtt.rust
+https://github.com/eclipse-paho/paho.mqtt.c
+
+The embedded broker includes mqtt5 0.56.0 and mqtt5-protocol 0.17.1
+distributed under the Apache License, Version 2.0.
+https://github.com/LabOverWire/mqtt-lib
+
+The MQTT client includes OpenSSL 4.1.0 under the Apache License,
+Version 2.0. Copyright The OpenSSL Project Authors.
+https://openssl-library.org/

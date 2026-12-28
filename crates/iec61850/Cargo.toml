@@ -1,0 +1,27 @@
+[package]
+name = "iec61850"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+fixture = []
+
+[dependencies]
+cxx = "1"
+serde.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+pcap = "2.5"
+
+[build-dependencies]
+cmake = "0.1"
+cxx-build = "1"
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[example]]
+name = "fixture"
+required-features = ["fixture"]

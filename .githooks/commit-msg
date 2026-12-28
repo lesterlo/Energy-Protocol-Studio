@@ -1,0 +1,8 @@
+#!/bin/sh
+for interpreter in python3 python; do
+    if "$interpreter" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+        exec "$interpreter" scripts/check_privacy.py --message "$1"
+    fi
+done
+echo "Privacy check requires Python 3.9 or newer." >&2
+exit 1

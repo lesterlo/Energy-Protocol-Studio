@@ -1,0 +1,15 @@
+{
+  "id": "modbus-sim",
+  "display_name": "Modbus simulator",
+  "points": [
+    {"id": "voltage-abcd", "display_name": "Voltage ABCD", "unit": "V", "address": 100, "type": "f32"},
+    {"id": "voltage-badc", "display_name": "Voltage BADC", "unit": "V", "address": 102, "type": "f32", "byte_order": "low-first"},
+    {"id": "voltage-cdab", "display_name": "Voltage CDAB", "unit": "V", "address": 104, "type": "f32", "word_order": "low-first"},
+    {"id": "voltage-dcba", "display_name": "Voltage DCBA", "unit": "V", "address": 106, "type": "f32", "word_order": "low-first", "byte_order": "low-first"},
+    {"id": "label", "display_name": "Device label", "address": 108, "type": "ascii", "length": 4},
+    {"id": "frequency", "display_name": "Frequency", "unit": "Hz", "address": 110, "scale": 0.01},
+    {"id": "coil", "display_name": "Coil", "address": 0, "function_code": 1, "type": "bool"},
+    {"id": "contact", "display_name": "Contact", "address": 1, "function_code": 2, "type": "bool"},
+    {"id": "counter", "display_name": "Counter", "address": 2, "function_code": 4}
+  ]
+}
