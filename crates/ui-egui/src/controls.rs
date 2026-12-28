@@ -205,7 +205,7 @@ impl Workbench {
             );
             let compact = ui.available_width() < 1130.;
             if !compact {
-                ui.strong("Energy Protocol Tester");
+                ui.strong("Energy Protocol Studio");
             }
             ui.separator();
             for (menu, actions) in MENUS {

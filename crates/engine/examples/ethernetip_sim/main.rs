@@ -33,7 +33,7 @@ fn main() -> io::Result<()> {
     let addr = (Ipv4Addr::LOCALHOST, port);
     let tcp = TcpListener::bind(addr)?;
     let udp = UdpSocket::bind(addr)?;
-    println!("EPT Loopback UDP/TCP 127.0.0.1:{port} · Assembly 100 attribute 3 · {mode:?}");
+    println!("EPS Loopback UDP/TCP 127.0.0.1:{port} · Assembly 100 attribute 3 · {mode:?}");
     thread::spawn(move || {
         loop {
             if let Err(e) = device::announce(&udp) {

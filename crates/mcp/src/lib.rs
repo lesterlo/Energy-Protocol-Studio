@@ -238,7 +238,7 @@ fn forward(mut from: impl Read, mut to: impl Write) -> io::Result<()> {
 /// even if the client still holds stdin open.
 pub fn bridge(dir: &Path) -> Result<(), String> {
     let mut stream =
-        connect(dir).map_err(|e| format!("Enable MCP in Energy Protocol Tester ({e})"))?;
+        connect(dir).map_err(|e| format!("Enable MCP in Energy Protocol Studio ({e})"))?;
     let mut upstream = stream.try_clone().map_err(|e| e.to_string())?;
     thread::spawn(move || {
         let _ = forward(io::stdin().lock(), &mut upstream);

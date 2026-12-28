@@ -1,6 +1,6 @@
-# Energy Protocol Tester
+# Energy Protocol Studio
 
-Energy Protocol Tester is Lester Lo’s personal open source project, independent of all companies. Attribute the project publicly to Lester Lo. Never imply corporate affiliation, sponsorship or endorsement, or promote others. Keep necessary public technical names, licenses, copyright notices and contributor credits.
+Energy Protocol Studio is Lester Lo’s personal open source project, independent of all companies. Attribute the project publicly to Lester Lo. Never imply corporate affiliation, sponsorship or endorsement, or promote others. Keep necessary public technical names, licenses, copyright notices and contributor credits.
 
 ## Protect private information
 

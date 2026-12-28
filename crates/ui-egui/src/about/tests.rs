@@ -83,6 +83,7 @@ fn about_is_available_in_each_workspace_without_changing_selection() {
         run(&mut app, vec![key(Key::K, Modifiers::COMMAND)]);
         assert!(app.dialogs.palette.is_none());
         let output = run(&mut app, vec![]);
+        assert!(screen.contains_rect(text_rect(&output, "Energy Protocol Studio")));
         assert!(screen.contains_rect(text_rect(&output, BUILD_VERSION)));
         assert!(screen.contains_rect(text_rect(&output, "EtherNet/IP")));
         let copy = text_rect(&output, "Copy version");

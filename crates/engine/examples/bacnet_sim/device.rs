@@ -62,7 +62,7 @@ fn read(p: Property, tick: u32, max_apdu: u16) -> Result<Vec<Value>, Error> {
         (_, 79) => Enumerated(t.into()),
         (_, 28) => String(format!("Simulated {}", OBJECTS[n].2)),
         (8, 120) => Unsigned(999),
-        (8, 121) => String("Energy Protocol Tester".into()),
+        (8, 121) => String("Energy Protocol Studio".into()),
         (8, 70) => String("Virtual meter".into()),
         (8, 62) => Unsigned(max_apdu.into()),
         (8, 107) => Enumerated(3),

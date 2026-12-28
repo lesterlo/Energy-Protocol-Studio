@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Inspection example for Energy Protocol Tester. No connection addresses or type templates. -->
+<!-- Inspection example for Energy Protocol Studio. No connection addresses or type templates. -->
 <SCL xmlns="http://www.iec.ch/61850/2003/SCL">
   <Header id="GOOSE-Lab"/>
   <Communication>

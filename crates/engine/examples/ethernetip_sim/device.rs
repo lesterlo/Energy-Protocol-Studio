@@ -16,7 +16,7 @@ pub enum Mode {
     Disconnect,
 }
 
-const NAME: &[u8] = b"EPT Loopback";
+const NAME: &[u8] = b"EPS Loopback";
 const SESSION_VERSION: [u8; 4] = [1, 0, 0, 0];
 static NEXT: AtomicU32 = AtomicU32::new(1);
 

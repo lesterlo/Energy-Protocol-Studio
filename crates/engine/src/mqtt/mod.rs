@@ -74,7 +74,7 @@ impl Default for ClientConfig {
             transport: Transport::Tcp,
             version: Version::V311,
             path: "/mqtt".into(),
-            client_id: format!("ept-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]),
+            client_id: format!("eps-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]),
             username: String::new(),
             password: String::new(),
             keep_alive: 60,

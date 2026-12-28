@@ -1,4 +1,6 @@
-# Energy Protocol Tester
+# Energy Protocol Studio
+
+Energy Protocol Studio is an open source desktop app by Lester Lo.
 
 [Test PROFINET offline](#test-profinet-offline) with a simulated DC meter or local Ethernet capture. [Test MQTT](#test-mqtt) with a client, embedded broker and synthetic energy meter. [Test EtherNet/IP](#test-ethernetip) devices, read CIP attributes and monitor meter assemblies. Browse IEC 61850 devices, poll MMS watch points, inspect station files and monitor reports on Linux, macOS or Windows. [Listen to GOOSE](#listen-to-goose) or try three simulated streams in memory. [Explore BACnet devices](#test-bacnetip-or-mstp) over IPv4 or serial MS/TP, or use the [Modbus workspace](#test-modbus-tcp-or-serial-rtu) to test TCP or serial RTU devices and inspect the exchanged bytes. The optional MCP interface shares the IEC 61850 session only.
 
@@ -10,18 +12,18 @@ Preview [SCL](docs/scl.png), [Reports](docs/reports.png) and [GOOSE](docs/goose-
 
 ## Run a packaged build
 
-Choose a package for your platform from [GitHub Releases](https://github.com/lesterlo/Energy-Protocol-Studio/releases) or [build one locally](#build-and-test-packages). For a downloaded release, save `SHA256SUMS` alongside the package. Check the package with `sha256sum --check --ignore-missing SHA256SUMS` on Linux or compare `shasum -a 256 *.dmg` with the corresponding entry on macOS. On Windows, compare the PowerShell output from `Get-FileHash .\EnergyProtocolTester-*-x64.msi -Algorithm SHA256` with the corresponding entry in `SHA256SUMS`.
+Choose a package for your platform from [GitHub Releases](https://github.com/lesterlo/Energy-Protocol-Studio/releases) or [build one locally](#build-and-test-packages). For a downloaded release, save `SHA256SUMS` alongside the package. Check the package with `sha256sum --check --ignore-missing SHA256SUMS` on Linux or compare `shasum -a 256 *.dmg` with the corresponding entry on macOS. On Windows, compare the PowerShell output from `Get-FileHash .\EnergyProtocolStudio-*-x64.msi -Algorithm SHA256` with the corresponding entry in `SHA256SUMS`.
 
-**Windows 10 or 11 x64** — verify the source and checksum before opening the unsigned MSI. Installation requires administrator approval and adds a Start menu shortcut for all users. The executable is `%ProgramFiles%\Energy Protocol Tester\energy-protocol-tester.exe`. The installer includes the Visual C++ runtime alongside the app. Only [live GOOSE capture](#listen-to-goose) needs a separate Npcap installation. Uninstalling from **Settings → Apps** leaves each user's configuration intact.
+**Windows 10 or 11 x64** — verify the source and checksum before opening the unsigned MSI. Installation requires administrator approval and adds a Start menu shortcut for all users. The executable is `%ProgramFiles%\Energy Protocol Studio\energy-protocol-studio.exe`. The installer includes the Visual C++ runtime alongside the app. Only [live GOOSE capture](#listen-to-goose) needs a separate Npcap installation. Uninstalling from **Settings → Apps** leaves each user's configuration intact.
 
 **Linux x86-64** requires X11 or Wayland and a wgpu-compatible graphics driver. From the directory containing the package, use one of the following options.
 
-- **Debian or Ubuntu** — run `sudo apt install ./energy-protocol-tester_*_amd64.deb`, then launch Energy Protocol Tester from the applications menu or run `energy-protocol-tester`.
-- **AppImage** — run `chmod +x EnergyProtocolTester-*-x86_64.AppImage`, then `./EnergyProtocolTester-*-x86_64.AppImage`. If FUSE is unavailable, append `--appimage-extract-and-run`.
+- **Debian or Ubuntu** — run `sudo apt install ./energy-protocol-studio_*_amd64.deb`, then launch Energy Protocol Studio from the applications menu or run `energy-protocol-studio`.
+- **AppImage** — run `chmod +x EnergyProtocolStudio-*-x86_64.AppImage`, then `./EnergyProtocolStudio-*-x86_64.AppImage`. If FUSE is unavailable, append `--appimage-extract-and-run`.
 
 Both formats use the host's glibc, libstdc++ and desktop libraries. A package built on a newer distribution can require newer libraries than your system provides. The release workflow builds on Ubuntu 24.04. For older systems, build locally or on the oldest distribution you intend to support.
 
-**macOS 12 or later** — open the `arm64` DMG for Apple Silicon. On Intel Macs, [build a native DMG locally](#build-and-test-packages). Drag **Energy Protocol Tester.app** into Applications. The app is ad hoc signed and lacks Apple notarization. Gatekeeper may block downloaded builds. Verify the source and checksum before using **System Settings → Privacy & Security → Open Anyway**.
+**macOS 12 or later** — open the `arm64` DMG for Apple Silicon. On Intel Macs, [build a native DMG locally](#build-and-test-packages). Drag **Energy Protocol Studio.app** into Applications. The app is ad hoc signed and lacks Apple notarization. Gatekeeper may block downloaded builds. Verify the source and checksum before using **System Settings → Privacy & Security → Open Anyway**.
 
 ## Build and run
 
@@ -30,7 +32,7 @@ Install Rust 1.95 or newer with Cargo, Git, CMake 3.20 or newer, Perl, a C compi
 **Windows x64** — use stable Rust for `x86_64-pc-windows-msvc`. Install Visual Studio 2022 or its Build Tools with **Desktop development with C++**, the Windows SDK and x64 MSVC tools. Put Strawberry Perl, CMake, Git and OpenSSL on `PATH`. Extract the [Npcap SDK 1.17](https://npcap.com/dist/npcap-sdk-1.17.zip). The build uses only the headers. The SDK archive's SHA-256 digest is `ab7e1a6cb8d07427e0071ec11be380bd9d2bb19ae6ab3f5ede0698c301638258`. Start 64-bit PowerShell 7.4 or newer from the **x64 Native Tools Command Prompt**. Choose a short writable Cargo output path to avoid Windows path limits and point `NPCAP_SDK_DIR` at the folder containing `Include\pcap\pcap.h`.
 
 ```powershell
-$env:CARGO_TARGET_DIR = 'C:\ept-target'
+$env:CARGO_TARGET_DIR = 'C:\eps-target'
 $env:NPCAP_SDK_DIR = 'C:\path\to\npcap-sdk'
 $env:OPENSSL_SRC_PERL = 'C:\Strawberry\perl\bin\perl.exe'
 ```
@@ -43,20 +45,20 @@ sudo apt-get install build-essential cmake git perl ca-certificates openssl pkg-
 
 Use an X11 or Wayland desktop with a wgpu-compatible graphics driver on Linux. SCL import and CSV export use the desktop's XDG file chooser portal. macOS uses Metal and native file dialogs.
 
-From the repository root, initialize the pinned dependencies and build the app. Skip the Git command when using the release's `EnergyProtocolTester-<version>-source.tar.gz` archive, which already includes libiec61850 and bacnet-stack.
+From the repository root, initialize the pinned dependencies and build the app. Skip the Git command when using the release's `EnergyProtocolStudio-<version>-source.tar.gz` archive, which already includes libiec61850 and bacnet-stack.
 
 ```sh
 git submodule update --init third_party/libiec61850 third_party/bacnet-stack
-cargo build --locked --release -p energy-protocol-tester
+cargo build --locked --release -p energy-protocol-studio
 ```
 
-Run `./target/release/energy-protocol-tester` on Linux or macOS. On Windows, run `& "$env:CARGO_TARGET_DIR\release\energy-protocol-tester.exe"` in the same PowerShell session.
+Run `./target/release/energy-protocol-studio` on Linux or macOS. On Windows, run `& "$env:CARGO_TARGET_DIR\release\energy-protocol-studio.exe"` in the same PowerShell session.
 
 Use `cargo run --locked` for a development build. The app starts disconnected. It restores the selected profile, theme and panel layout. MCP, polling, report monitoring, GOOSE capture and simulation start off. The SCL catalog starts empty.
 
 ### Identify a build
 
-Open **About** at the bottom of the protocol sidebar in any workspace, or use **Help → About** in IEC 61850. **Copy version** copies the full build identifier. For the same value without opening a window, run `energy-protocol-tester --version`.
+Open **About** at the bottom of the protocol sidebar in any workspace, or use **Help → About** in IEC 61850. **Copy version** copies the full build identifier. For the same value without opening a window, run `energy-protocol-studio --version`.
 
 In the fictional build identifier `0.0.1+60.g1a2b3c4d.dirty`, `0.0.1` is the Cargo version, `60` counts commits since the nearest reachable `vX.Y.Z` tag and `1a2b3c4d` identifies the commit. The optional `.dirty` suffix indicates staged or unstaged changes to tracked files at build time. Untracked files are ignored.
 
@@ -66,7 +68,7 @@ With no reachable release tag, the count includes all commits reachable from HEA
 
 Start with the build dependencies and initialized submodules above. All packaging scripts use Cargo's locked release build and write to `dist/`. The Linux and macOS scripts also require Python 3. They verify the embedded version and check that the packaged MCP relay reports a disabled endpoint in an isolated configuration.
 
-Development filenames include the full build identifier, for example `EnergyProtocolTester-0.0.1+60.g1a2b3c4d.dirty-arm64.dmg`. Clean releases tagged to match the Cargo version keep short filenames such as `EnergyProtocolTester-0.0.1-arm64.dmg`. The Debian package, macOS bundle and Windows MSI use the numeric Cargo version internally.
+Development filenames include the full build identifier, for example `EnergyProtocolStudio-0.0.1+60.g1a2b3c4d.dirty-arm64.dmg`. Clean releases tagged to match the Cargo version keep short filenames such as `EnergyProtocolStudio-0.0.1-arm64.dmg`. The Debian package, macOS bundle and Windows MSI use the numeric Cargo version internally.
 
 On Windows, install the .NET 8 SDK and the Visual Studio x64 VC runtime redistributable files. Review the [WiX 7 license](https://github.com/wixtoolset/wix/blob/v7.0.1/OSMFEULA.txt) and [maintenance fee FAQ](https://docs.firegiant.com/wix/osmf/faq/) before packaging. The script passes `-acceptEula wix7` to WiX. The fee applies to revenue-generating use by organizations with at least US$10,000 in annual gross revenue. Personal noncommercial builds and users installing the resulting MSI incur no WiX fee.
 
@@ -75,7 +77,7 @@ dotnet tool install --global wix --version 7.0.1
 pwsh -File scripts/package-windows.ps1
 ```
 
-The script creates `dist/EnergyProtocolTester-<version>-x64.msi`. To exercise installation, upgrade and removal, append `-TestInstall` in an elevated shell on a disposable Windows machine without an existing installation.
+The script creates `dist/EnergyProtocolStudio-<version>-x64.msi`. To exercise installation, upgrade and removal, append `-TestInstall` in an elevated shell on a disposable Windows machine without an existing installation.
 
 On 64-bit x86 Debian or Ubuntu, install the packaging tools and run the Linux script. It downloads the pinned AppImage runtime from GitHub and checks its SHA-256 digest. To test the Debian payload without installing it, extract it to a temporary directory. Close each app before starting the next.
 
@@ -84,19 +86,19 @@ sudo apt-get install curl desktop-file-utils dpkg-dev python3 squashfs-tools
 ./scripts/package-linux.sh
 # Use the version printed in the package filenames by the script.
 version=0.0.1+60.g1a2b3c4d.dirty
-deb="dist/energy-protocol-tester_${version}_amd64.deb"
+deb="dist/energy-protocol-studio_${version}_amd64.deb"
 dpkg-deb --info "$deb"
 test_dir=$(mktemp -d)
 dpkg-deb --extract "$deb" "$test_dir"
-"$test_dir/usr/bin/energy-protocol-tester"
-./dist/EnergyProtocolTester-"${version}"-x86_64.AppImage
+"$test_dir/usr/bin/energy-protocol-studio"
+./dist/EnergyProtocolStudio-"${version}"-x86_64.AppImage
 ```
 
 On a Mac, build for the native architecture. The script checks that the executable links to Apple’s system libpcap, verifies the DMG and checks the app signature on the mounted image. Open the local app for a desktop smoke test.
 
 ```sh
 ./scripts/package-macos.sh
-open "dist/Energy Protocol Tester.app"
+open "dist/Energy Protocol Studio.app"
 ```
 
 For a functional test, use the [local IED walkthrough](#try-a-local-ied) with the packaged app.
@@ -212,7 +214,7 @@ Start the simulator from the repository root and leave it running.
 cargo run --locked -p engine --example ethernetip_sim -- 44819
 ```
 
-1. Open **EtherNet/IP**. Choose **Use simulator address** to fill in `127.0.0.1` and port `44819`, then **Discover**. Expect **EPT Loopback** in **Devices**. Choose **Use target**, then **Connect** to open a TCP session. You can also connect directly without discovery.
+1. Open **EtherNet/IP**. Choose **Use simulator address** to fill in `127.0.0.1` and port `44819`, then **Discover**. Expect **EPS Loopback** in **Devices**. Choose **Use target**, then **Connect** to open a TCP session. You can also connect directly without discovery.
 2. In **Objects**, choose **Identity · Product name** and **Read**. The path is class `1`, instance `1`, attribute `7`. Expect the same name as a `SHORT_STRING`. Change the attribute to `99` and choose **Read** again. Expect CIP status `0x14` (attribute unsupported). You can continue using the session.
 3. In **Assemblies**, set instance `100`, check **Decode demo meter · 4 fields** and choose **Read**. Look for 24 bytes and four measurements with units and quality. Choose **Add to watch**.
 4. In **Watch**, choose **Read once** for a single update or **Start polling** for repeated reads. The default interval is 1,000 ms and the minimum is 100 ms. While polling, switch protocols, then return and check that the observation time advanced.
@@ -221,7 +223,7 @@ cargo run --locked -p engine --example ethernetip_sim -- 44819
 
 The simulator accepts one TCP client at a time. Stop it with Ctrl+C. To test a failure, restart with a mode after the port, for example `44819 invalid-quality`. The modes `timeout`, `unsupported`, `malformed`, `invalid-quality` and `disconnect` affect reads of assembly 100 data. In `invalid-quality` mode the CIP request succeeds, but the current reading is invalid. Restart without a mode to restore normal operation.
 
-The simulator uses class `4`, instance `100`, attribute `3`. Its **Demo meter · 24 bytes** assembly starts with the ASCII marker `EPT1`, followed by voltage (V), current (A), active power (W) and frequency (Hz). Each field contains a little-endian REAL followed by a quality byte. Only quality `1` and a finite value yield a reading. Quality `0` means unavailable and `2` means invalid. The UTC time reports when the tester observed the data.
+The simulator uses class `4`, instance `100`, attribute `3`. Its **Demo meter · 24 bytes** assembly starts with the ASCII marker `EPT1`, followed by voltage (V), current (A), active power (W) and frequency (Hz). Each field contains a little-endian REAL followed by a quality byte. Only quality `1` and a finite value yield a reading. Quality `0` means unavailable and `2` means invalid. The UTC time reports when the app observed the data.
 
 ### Connect to EtherNet/IP equipment
 
@@ -342,7 +344,7 @@ cargo run --locked -p iec61850 --features fixture --example fixture -- 18102
 1. Choose **File → New profile**. Name it `Local fixture`, use host `127.0.0.1` and port `18102`. The default is port 102, so change it for this demo. The default connect timeout, request timeout and polling interval are 5,000, 3,000 and 1,000 ms.
 2. Save the profile, select **Connect**, then open **SyntheticLD0**. The device tree loads on demand. Search filters loaded attributes. Select **Load more** when a server returns another page.
 3. Select **GGIO1 → MX → Values → mag**, or enter `SyntheticLD0/GGIO1.Values.mag` and functional constraint `MX` in the inspector. Select **Read**. The fixture changes this floating-point value every half second.
-4. Select **Watch**, then **Start** in the watch table. Select a row to inspect its latest value and type, device quality and device time. **Observed** is the tester's UTC time. Some objects provide no quality or time. A missing field and its diagnostic appear separately from a failed read.
+4. Select **Watch**, then **Start** in the watch table. Select a row to inspect its latest value and type, device quality and device time. **Observed** is the app's UTC time. Some objects provide no quality or time. A missing field and its diagnostic appear separately from a failed read.
 5. Select **Pause** to stop polling, **CSV** to export retained samples, or the row's **×** to remove a point. Disconnect before editing or deleting a profile. Watch points stay with their profile.
 
 Additional fixture examples include `SyntheticLD0/GGIO1.Values.count` with `MX` for a signed integer outside JavaScript's safe range and `SyntheticLD0/GGIO1.State.stVal` with `ST` for a Boolean. Open **SyntheticLarge** to exercise pagination.
@@ -416,17 +418,17 @@ Start the desktop and switch **MCP** on in the toolbar. Create a profile if you 
 ```json
 {
   "mcpServers": {
-    "energy-protocol-tester": {
-      "command": "/absolute/path/to/target/release/energy-protocol-tester",
+    "energy-protocol-studio": {
+      "command": "/absolute/path/to/target/release/energy-protocol-studio",
       "args": ["mcp"]
     }
   }
 }
 ```
 
-For the Windows MSI, use `"command": "C:\\Program Files\\Energy Protocol Tester\\energy-protocol-tester.exe"` with the same `"args": ["mcp"]`.
+For the Windows MSI, use `"command": "C:\\Program Files\\Energy Protocol Studio\\energy-protocol-studio.exe"` with the same `"args": ["mcp"]`.
 
-For a Linux or macOS package, set `command` to `/usr/bin/energy-protocol-tester`, the absolute path to the executable AppImage, or `/Applications/Energy Protocol Tester.app/Contents/MacOS/energy-protocol-tester`. When running an AppImage without FUSE, use `"args": ["--appimage-extract-and-run", "mcp"]`.
+For a Linux or macOS package, set `command` to `/usr/bin/energy-protocol-studio`, the absolute path to the executable AppImage, or `/Applications/Energy Protocol Studio.app/Contents/MacOS/energy-protocol-studio`. When running an AppImage without FUSE, use `"args": ["--appimage-extract-and-run", "mcp"]`.
 
 The `mcp` subcommand relays MCP over stdio to the running app. It exits with a diagnostic on stderr when the desktop endpoint is unavailable. There is no independent device session in the relay. If your client starts before MCP is enabled, restart the client connection.
 
@@ -458,7 +460,7 @@ MCP clients can connect to saved profiles, change watches, start polling, discon
 
 ## Storage and limitations
 
-- IEC 61850 profiles and watch points are stored in `profiles.json` in the configuration directory. Linux uses `$XDG_CONFIG_HOME/energyprotocoltester` or `~/.config/energyprotocoltester`. macOS uses `~/Library/Application Support/org.EnergyProtocolTester.EnergyProtocolTester`. Windows uses `%LOCALAPPDATA%\EnergyProtocolTester\EnergyProtocolTester\config`. To override the directory, set `EPT_CONFIG_DIR` to the same absolute path for the desktop and the MCP relay. The app locks the profile store to one desktop instance.
+- IEC 61850 profiles and watch points are stored in `profiles.json` in the configuration directory. Linux uses `$XDG_CONFIG_HOME/energyprotocolstudio` or `~/.config/energyprotocolstudio`. macOS uses `~/Library/Application Support/org.EnergyProtocolStudio.EnergyProtocolStudio`. Windows uses `%LOCALAPPDATA%\EnergyProtocolStudio\EnergyProtocolStudio\config`. To override the directory, set `EPT_CONFIG_DIR` to the same absolute path for the desktop and the MCP relay. The app locks the profile store to one desktop instance.
 - The running session retains the last 10,000 samples and 500 activity entries in memory across connections. CSV contains retained samples with profile IDs, UTC observation and device times, raw timestamp bytes, value types, quality and diagnostics. Import long integers as text in spreadsheets to preserve precision.
 - The client supports one plain MMS association over TCP at a time. Use an authorized, trusted test network. The MMS client has no TLS, power-system controls, GOOSE publishing, sampled values or file transfer. The client excludes the control functional constraint `CO` because reading a select-before-operate object may initiate a selection. MMS writes are limited to the [report policy](#report-writes-and-recovery).
 - PROFINET keeps up to 256 streams, 256 watch points across all streams, 256 recent frames, one pinned frame, 10,000 samples and 1,000 events in memory. Switching workspaces leaves the session running. The app never restores files, layouts or virtual settings on launch. MCP has no PROFINET access.
@@ -486,7 +488,7 @@ Desktop CI checks history before building or releasing. The optional repository 
 
 ## Architecture and validation
 
-The desktop launcher in `apps/energy-protocol-tester` selects either the GUI or the stdio relay. `crates/ui-egui` uses eframe, egui and wgpu. `crates/mcp` uses the Rust MCP SDK and Tokio. Both front ends share `crates/engine`, which owns profiles, history, activity and independent MMS and GOOSE workers. An MMS request can run while GOOSE monitoring continues. Live capture and the simulator feed the same bounded frame decoder. `crates/iec61850` wraps the C++17 adapter in `native` through CXX. CMake builds the pinned C library. The IEC 61850 test fixture is feature gated.
+The desktop launcher in `apps/energy-protocol-studio` selects either the GUI or the stdio relay. `crates/ui-egui` uses eframe, egui and wgpu. `crates/mcp` uses the Rust MCP SDK and Tokio. Both front ends share `crates/engine`, which owns profiles, history, activity and independent MMS and GOOSE workers. An MMS request can run while GOOSE monitoring continues. Live capture and the simulator feed the same bounded frame decoder. `crates/iec61850` wraps the C++17 adapter in `native` through CXX. CMake builds the pinned C library. The IEC 61850 test fixture is feature gated.
 
 ```sh
 cargo fmt --all --check
@@ -537,4 +539,4 @@ The MQTT client links Eclipse Paho Rust and C under the [Eclipse Distribution Li
 
 The BACnet client uses selected portable sources from [bacnet-stack 1.8.0](https://github.com/bacnet-stack/bacnet-stack/tree/2b3179bee7699482a88a0638dd4bf514213d5acc). See the [upstream licenses](third_party/bacnet-stack/license) and [packaging notices](packaging/NOTICE).
 
-Energy Protocol Tester is distributed under the [GNU General Public License version 3](LICENSE) without warranty. The build links [libiec61850 v1.6.3](https://github.com/mz-automation/libiec61850/tree/852d5ec6b7b434e9c7ddd1869a1959482cbe41a8), pinned at `852d5ec6b7b434e9c7ddd1869a1959482cbe41a8` under `third_party/libiec61850`. See the upstream [copyright and licensing information](third_party/libiec61850/README.md) and [GPLv3 terms](third_party/libiec61850/COPYING). If you distribute binaries, retain applicable notices and provide the corresponding source and build files as required by the GPL.
+Energy Protocol Studio is distributed under the [GNU General Public License version 3](LICENSE) without warranty. The build links [libiec61850 v1.6.3](https://github.com/mz-automation/libiec61850/tree/852d5ec6b7b434e9c7ddd1869a1959482cbe41a8), pinned at `852d5ec6b7b434e9c7ddd1869a1959482cbe41a8` under `third_party/libiec61850`. See the upstream [copyright and licensing information](third_party/libiec61850/README.md) and [GPLv3 terms](third_party/libiec61850/COPYING). If you distribute binaries, retain applicable notices and provide the corresponding source and build files as required by the GPL.

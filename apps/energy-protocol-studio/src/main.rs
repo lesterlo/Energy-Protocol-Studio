@@ -18,7 +18,7 @@ fn config_dir() -> Result<PathBuf, String> {
         }
         return Ok(dir);
     }
-    let dirs = ProjectDirs::from("org", "EnergyProtocolTester", "EnergyProtocolTester")
+    let dirs = ProjectDirs::from("org", "EnergyProtocolStudio", "EnergyProtocolStudio")
         .ok_or("Could not find the user's configuration directory")?;
     // Profiles, locks and MCP discovery belong to one machine, even for
     // Windows accounts with roaming application data.
@@ -48,7 +48,7 @@ fn run() -> Result<(), String> {
         }
         [cmd] if cmd == "mcp" => true,
         [] => false,
-        _ => return Err("Usage: energy-protocol-tester [mcp | --version]".to_owned()),
+        _ => return Err("Usage: energy-protocol-studio [mcp | --version]".to_owned()),
     };
     let config_dir = config_dir()?;
     if mcp {
@@ -65,7 +65,7 @@ fn run() -> Result<(), String> {
         ..Default::default()
     };
     eframe::run_native(
-        "Energy Protocol Tester",
+        "Energy Protocol Studio",
         options,
         Box::new(move |cc| Ok(Box::new(ui_egui::Workbench::new(cc, session, config_dir)))),
     )

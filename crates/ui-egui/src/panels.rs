@@ -145,7 +145,7 @@ impl Workbench {
                     });
                     row.col(|ui| {
                         ui.label(c.caption("OBSERVED"))
-                            .on_hover_text("Observed by the tester (UTC)");
+                            .on_hover_text("Observed by the app (UTC)");
                     });
                 }
                 row.col(|_| {});

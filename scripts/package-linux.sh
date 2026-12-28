@@ -9,9 +9,9 @@ if [[ $(uname -sm) != "Linux x86_64" || $(dpkg --print-architecture) != amd64 ]]
 fi
 source scripts/package-common.sh
 
-name=energy-protocol-tester
+name=energy-protocol-studio
 deb=${name}_${FILE_VERSION}_amd64.deb
-image=EnergyProtocolTester-${FILE_VERSION}-x86_64.AppImage
+image=EnergyProtocolStudio-${FILE_VERSION}-x86_64.AppImage
 work=$(mktemp -d "$PWD/dist/.linux.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 root=$work/debian/$name
@@ -36,7 +36,7 @@ Version: $VERSION
 Architecture: amd64
 Section: utils
 Priority: optional
-Maintainer: Energy Protocol Tester contributors <21245380+lesterlo@users.noreply.github.com>
+Maintainer: Lester Lo <21245380+lesterlo@users.noreply.github.com>
 Homepage: https://github.com/lesterlo/Energy-Protocol-Studio
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: ${deps#shlibs:Depends=}, ca-certificates, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0, libxkbcommon0, libwayland-client0, libwayland-egl1, libegl1, libvulkan1, libdbus-1-3
@@ -78,7 +78,7 @@ check_launcher() {
     local status=0
     check_version "$@"
     XDG_CONFIG_HOME="$work/config" "$@" mcp </dev/null >"$work/stdout" 2>"$work/stderr" || status=$?
-    if [[ $status != 1 || -s "$work/stdout" ]] || ! grep -qF 'Enable MCP in Energy Protocol Tester' "$work/stderr"; then
+    if [[ $status != 1 || -s "$work/stdout" ]] || ! grep -qF 'Enable MCP in Energy Protocol Studio' "$work/stderr"; then
         echo "Unexpected relay result from $1 (exit $status)" >&2
         cat "$work/stderr" >&2
         exit 1

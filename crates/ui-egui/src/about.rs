@@ -21,7 +21,7 @@ impl Dialogs {
                 ui.horizontal(|ui| {
                     ui.image((icon.id(), vec2(64., 64.)));
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("Energy Protocol Tester").size(21.).strong());
+                        ui.label(RichText::new("Energy Protocol Studio").size(21.).strong());
                         ui.horizontal(|ui| {
                             ui.weak("Version");
                             ui.add(

@@ -65,7 +65,7 @@ impl Drop for Client {
 #[test]
 fn stdio_relay_controls_the_desktop_session() {
     let home = tempfile::tempdir().unwrap();
-    let dir = home.path().join("Energy tester Δ");
+    let dir = home.path().join("Energy Protocol Studio Δ");
     let session = Session::open(dir.clone()).unwrap();
     let port = TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -84,7 +84,7 @@ fn stdio_relay_controls_the_desktop_session() {
         .unwrap()
         .unwrap();
     let server = mcp::Server::start(session.clone(), &dir).unwrap();
-    let mut child = Process::new(env!("CARGO_BIN_EXE_energy-protocol-tester"))
+    let mut child = Process::new(env!("CARGO_BIN_EXE_energy-protocol-studio"))
         .arg("mcp")
         .env("EPT_CONFIG_DIR", &dir)
         .env_remove("DISPLAY")

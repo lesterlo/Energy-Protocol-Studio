@@ -8,10 +8,10 @@ param (
 )
 
 $ErrorActionPreference = 'Stop'
-$name = 'Energy Protocol Tester'
+$name = 'Energy Protocol Studio'
 $installDir = Join-Path $env:ProgramFiles $name
 $shortcut = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) "$name.lnk"
-$app = Join-Path $installDir 'energy-protocol-tester.exe'
+$app = Join-Path $installDir 'energy-protocol-studio.exe'
 $work = Split-Path $Installer
 
 function Get-Registration {
@@ -44,13 +44,13 @@ function Test-InstalledApp {
     $p = Start-Process -FilePath $app -ArgumentList mcp -Wait -PassThru -NoNewWindow `
         -RedirectStandardOutput "$work\stdout" -RedirectStandardError "$work\stderr"
     if ($p.ExitCode -ne 1 -or (Get-Item "$work\stdout").Length -ne 0 -or
-        !(Select-String -Path "$work\stderr" -SimpleMatch 'Enable MCP in Energy Protocol Tester' -Quiet)) {
+        !(Select-String -Path "$work\stderr" -SimpleMatch 'Enable MCP in Energy Protocol Studio' -Quiet)) {
         throw 'Installed MCP relay did not report the disabled endpoint.'
     }
 }
 
 if ((Test-Path $installDir) -or (Test-Path $shortcut) -or (Get-Registration)) {
-    throw 'Run installer tests only on a machine without Energy Protocol Tester.'
+    throw 'Run installer tests only on a machine without Energy Protocol Studio.'
 }
 $originalConfig = $env:EPT_CONFIG_DIR
 $env:EPT_CONFIG_DIR = (New-Item -ItemType Directory "$work\test config").FullName

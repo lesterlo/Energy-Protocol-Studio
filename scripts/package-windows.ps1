@@ -48,12 +48,12 @@ function Build-Installer($ProductVersion, $Destination) {
 }
 
 Push-Location "$PSScriptRoot/.."
-$work = [IO.Directory]::CreateTempSubdirectory('ept-msi-').FullName
+$work = [IO.Directory]::CreateTempSubdirectory('eps-msi-').FullName
 try {
     $wix = wix --version -acceptEula wix7
     if ($wix -notmatch '^7\.0\.1(\+|$)') { throw "Expected WiX 7.0.1, got $wix" }
     $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-    $version = ($metadata.packages | Where-Object name -eq 'energy-protocol-tester').version
+    $version = ($metadata.packages | Where-Object name -eq 'energy-protocol-studio').version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Expected a numeric Cargo version, got $version" }
     if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") {
         throw "Release tag must match the workspace version (v$version)"
@@ -61,9 +61,9 @@ try {
 
     # Read Cargo's executable path so custom target directories also work.
     $binary = cargo build --locked --release --target x86_64-pc-windows-msvc `
-        -p energy-protocol-tester --message-format=json-render-diagnostics |
+        -p energy-protocol-studio --message-format=json-render-diagnostics |
         ForEach-Object { $_ | ConvertFrom-Json } |
-        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'energy-protocol-tester' -and $_.executable } |
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'energy-protocol-studio' -and $_.executable } |
         Select-Object -ExpandProperty executable
     if (!$binary -or $binary.Count -ne 1) { throw 'Could not identify the Windows executable.' }
 
@@ -92,7 +92,7 @@ try {
     Copy-Runtime $payload
     Write-InstallerIcon "$payload\app.ico"
 
-    $name = "EnergyProtocolTester-$fileVersion-x64.msi"
+    $name = "EnergyProtocolStudio-$fileVersion-x64.msi"
     Build-Installer $version "$work\$name"
     if ($TestInstall) {
         Build-Installer '0.0.0' "$work\previous.msi"

@@ -1,5 +1,6 @@
-Energy Protocol Tester is distributed under the GNU General Public License
-version 3, without warranty. See the accompanying GPL text.
+Energy Protocol Studio is an open source project by Lester Lo. It is
+distributed under the GNU General Public License version 3, without
+warranty. See the accompanying GPL text.
 https://github.com/lesterlo/Energy-Protocol-Studio
 
 This application statically links libiec61850 v1.6.3.

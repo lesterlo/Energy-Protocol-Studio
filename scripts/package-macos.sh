@@ -19,8 +19,8 @@ if ! otool -L "$BINARY" | grep -E '^[[:space:]]+/usr/lib/libpcap(\.[A-Z]|(\.[0-9
     exit 1
 fi
 
-name="Energy Protocol Tester"
-image="EnergyProtocolTester-$FILE_VERSION-$arch.dmg"
+name="Energy Protocol Studio"
+image="EnergyProtocolStudio-$FILE_VERSION-$arch.dmg"
 work=$(mktemp -d "$PWD/dist/.macos.XXXXXX")
 mountpoint="$work/mounted"
 mounted=false
@@ -35,7 +35,7 @@ trap cleanup EXIT
 app="$work/volume/$name.app"
 resources="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$resources"
-install -m 755 "$BINARY" "$app/Contents/MacOS/energy-protocol-tester"
+install -m 755 "$BINARY" "$app/Contents/MacOS/energy-protocol-studio"
 cp LICENSE packaging/NOTICE packaging/licenses/{EDL-1.0,Apache-2.0} "$resources/"
 cp third_party/bacnet-stack/license/{MIT,GPL-2.0,GCC-exception-2.0} "$resources/"
 # Apple version fields take only the numeric part of a Cargo version.
@@ -43,14 +43,14 @@ sed -e "s/@VERSION@/${VERSION%%[-+]*}/g" -e "s/@MINIMUM_OS@/$MACOSX_DEPLOYMENT_T
     packaging/macos/Info.plist.in > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"
 
-iconset="$work/EnergyProtocolTester.iconset"
+iconset="$work/EnergyProtocolStudio.iconset"
 mkdir "$iconset"
 for size in 16 32 128 256 512; do
     base="$iconset/icon_${size}x${size}"
     sips -z "$size" "$size" packaging/icon.png --out "$base.png" >/dev/null
     sips -z "$((size * 2))" "$((size * 2))" packaging/icon.png --out "$base@2x.png" >/dev/null
 done
-iconutil -c icns "$iconset" -o "$resources/EnergyProtocolTester.icns"
+iconutil -c icns "$iconset" -o "$resources/EnergyProtocolStudio.icns"
 codesign --force --sign - "$app"
 
 ln -s /Applications "$work/volume/Applications"
@@ -62,12 +62,12 @@ mounted=true
 codesign --verify --strict --verbose "$mountpoint/$name.app"
 
 # With no desktop endpoint in this temporary home, MCP must report that it is off.
-relay="$mountpoint/$name.app/Contents/MacOS/energy-protocol-tester"
+relay="$mountpoint/$name.app/Contents/MacOS/energy-protocol-studio"
 check_version "$relay"
 status=0
 HOME="$work" "$relay" mcp </dev/null >"$work/stdout" 2>"$work/stderr" || status=$?
 [[ $status == 1 && ! -s "$work/stdout" ]]
-grep -qF 'Enable MCP in Energy Protocol Tester' "$work/stderr"
+grep -qF 'Enable MCP in Energy Protocol Studio' "$work/stderr"
 hdiutil detach "$mountpoint"
 mounted=false
 

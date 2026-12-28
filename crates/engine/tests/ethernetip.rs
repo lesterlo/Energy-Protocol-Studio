@@ -97,7 +97,7 @@ fn discovery(broadcast: bool) {
     listener.join().unwrap();
     assert_eq!(s.error, None);
     assert_eq!(s.devices.len(), 1);
-    assert_eq!(s.devices[0].name, "EPT Loopback");
+    assert_eq!(s.devices[0].name, "EPS Loopback");
     assert_eq!(s.devices[0].address.port(), config.port);
     assert_eq!(*s.devices[0].address.ip(), Ipv4Addr::LOCALHOST);
     assert_eq!(s.traffic.len(), 2);
@@ -263,7 +263,7 @@ fn presets_watch_poll_bounds_and_read_only() {
         },
     );
     let sample = s.sample.as_ref().unwrap();
-    assert!(sample.decode_error.is_some() && sample.raw.ends_with(b"EPT Loopback"));
+    assert!(sample.decode_error.is_some() && sample.raw.ends_with(b"EPS Loopback"));
     assert!(s.start_poll(100).is_err());
     s.add(IMAGE, "Test".into()).unwrap();
     s.add(IMAGE, "Duplicate".into()).unwrap();
@@ -330,7 +330,7 @@ fn stale_on_error_manual_reconnect_idle_and_endpoint_isolation() {
     assert_eq!(s.watch()[0].last.as_ref().unwrap().frame_id, first);
     assert!(s.watch()[0].error.as_ref().unwrap().contains("0x14"));
     read(&mut s, NAME);
-    assert_eq!(s.sample.as_ref().unwrap().value, "EPT Loopback");
+    assert_eq!(s.sample.as_ref().unwrap().value, "EPS Loopback");
     close(&mut s);
     open(&mut s, c);
     s.refresh().unwrap();

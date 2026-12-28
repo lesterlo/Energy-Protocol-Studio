@@ -5,7 +5,7 @@ set -euo pipefail
 VERSION=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
 import json, sys
 packages = json.load(sys.stdin)["packages"]
-print(next(p["version"] for p in packages if p["name"] == "energy-protocol-tester"))
+print(next(p["version"] for p in packages if p["name"] == "energy-protocol-studio"))
 ')
 
 if [[ ${GITHUB_REF_TYPE:-} == tag && ${GITHUB_REF_NAME:-} != "v$VERSION" ]]; then
@@ -14,10 +14,10 @@ if [[ ${GITHUB_REF_TYPE:-} == tag && ${GITHUB_REF_NAME:-} != "v$VERSION" ]]; the
 fi
 
 # Use Cargo's actual artifact path, including any custom target directory or triple.
-BINARY=$(cargo build --locked --release -p energy-protocol-tester --message-format=json-render-diagnostics | python3 -c '
+BINARY=$(cargo build --locked --release -p energy-protocol-studio --message-format=json-render-diagnostics | python3 -c '
 import json, sys
 [binary] = [m["executable"] for m in map(json.loads, sys.stdin)
-            if m["reason"] == "compiler-artifact" and m["target"]["name"] == "energy-protocol-tester"
+            if m["reason"] == "compiler-artifact" and m["target"]["name"] == "energy-protocol-studio"
             and m["executable"]]
 print(binary)
 ')

@@ -61,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           # Keep vendored OpenSSL build paths below the Windows path limit.
-          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\ept" >> $env:GITHUB_ENV
+          "CARGO_TARGET_DIR=$env:RUNNER_TEMP\eps" >> $env:GITHUB_ENV
           # Leave space for the release build after workspace tests.
           "CARGO_PROFILE_DEV_DEBUG=0" >> $env:GITHUB_ENV
           "CARGO_PROFILE_TEST_DEBUG=0" >> $env:GITHUB_ENV
@@ -91,7 +91,7 @@ jobs:
         timeout-minutes: 10
         run: scripts/test-opener.sh --sudo-netns
       - if: ${{ !matrix.package && runner.os != 'Windows' }}
-        run: cargo build --locked --release -p energy-protocol-tester
+        run: cargo build --locked --release -p energy-protocol-studio
       - if: matrix.package && runner.os == 'Linux'
         run: scripts/package-linux.sh
       - if: matrix.package && runner.os == 'macOS'
@@ -137,15 +137,15 @@ jobs:
         run: |
           version=${GITHUB_REF_NAME#v}
           packages=(
-            "energy-protocol-tester_${version}_amd64.deb"
-            "EnergyProtocolTester-$version-x86_64.AppImage"
-            "EnergyProtocolTester-$version-x64.msi"
-            "EnergyProtocolTester-$version-arm64.dmg"
+            "energy-protocol-studio_${version}_amd64.deb"
+            "EnergyProtocolStudio-$version-x86_64.AppImage"
+            "EnergyProtocolStudio-$version-x64.msi"
+            "EnergyProtocolStudio-$version-arm64.dmg"
           )
           diff -u <(printf '%s\n' "${packages[@]}" | sort) <(find dist -mindepth 1 -printf '%P\n' | sort)
           for package in "${packages[@]}"; do test -s "dist/$package"; done
 
-          source_dir="EnergyProtocolTester-$version-source"
+          source_dir="EnergyProtocolStudio-$version-source"
           # Preserve the clean tagged build identity when rebuilding without .git.
           printf '%s+0.g%.8s\n' "$version" "$(git rev-parse HEAD)" > "$RUNNER_TEMP/BUILD_VERSION"
           git archive --prefix="$source_dir/" --add-file="$RUNNER_TEMP/BUILD_VERSION" HEAD > project.tar
@@ -164,7 +164,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Energy Protocol Tester $GITHUB_REF_NAME" \
+            --title "Energy Protocol Studio $GITHUB_REF_NAME" \
             --notes "The source.tar.gz asset includes pinned libiec61850 and bacnet-stack sources. See the README for installation instructions. The Apple Silicon build is ad hoc signed and is not notarized. The unsigned Windows x64 MSI requires a separate Npcap installation only for live GOOSE capture." \
             dist/*
           gh release view "$GITHUB_REF_NAME" --json url,isDraft,assets > draft.json
