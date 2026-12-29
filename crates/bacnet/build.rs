@@ -15,6 +15,7 @@ fn main() {
         .std("c++17")
         .include(source)
         .include("native")
+        .define("BACNET_STACK_STATIC_DEFINE", None)
         .define("BACDL_NONE", None)
         .define("MAX_APDU", "1476")
         .file("native/bridge.cpp")

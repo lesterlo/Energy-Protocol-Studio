@@ -14,6 +14,6 @@ set(codecs
   basic/sys/days.c datalink/mstp.c datalink/mstptext.c datalink/crc.c datalink/cobs.c)
 list(TRANSFORM codecs PREPEND "${stack}/")
 add_library(bacnet_core STATIC ${codecs})
-target_compile_definitions(bacnet_core PRIVATE BACDL_NONE MAX_APDU=1476)
+target_compile_definitions(bacnet_core PRIVATE BACNET_STACK_STATIC_DEFINE BACDL_NONE MAX_APDU=1476)
 target_include_directories(bacnet_core PRIVATE "${stack}/..")
 install(TARGETS bacnet_core ARCHIVE DESTINATION lib)
