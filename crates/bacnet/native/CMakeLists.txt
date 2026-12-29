@@ -11,7 +11,8 @@ set(codecs
   dailyschedule.c datetime.c hostnport.c iam.c ihave.c indtext.c lighting.c
   npdu.c proplist.c reject.c rp.c rpm.c secure_connect.c shed_level.c
   special_event.c timer_value.c timestamp.c weeklyschedule.c whohas.c whois.c
-  basic/sys/days.c datalink/mstp.c datalink/mstptext.c datalink/crc.c datalink/cobs.c)
+  basic/sys/bigend.c basic/sys/days.c
+  datalink/mstp.c datalink/mstptext.c datalink/crc.c datalink/cobs.c)
 list(TRANSFORM codecs PREPEND "${stack}/")
 add_library(bacnet_core STATIC ${codecs})
 target_compile_definitions(bacnet_core PRIVATE BACNET_STACK_STATIC_DEFINE BACDL_NONE MAX_APDU=1476)
