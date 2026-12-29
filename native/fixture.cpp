@@ -1,7 +1,6 @@
 // Synthetic MMS endpoint for loopback integration tests.
 #include "fixture.hpp"
 #include "client.hpp"
-#include "mms_server.h"
 #include <chrono>
 #include <stdexcept>
 #include <string>
@@ -179,7 +178,3 @@ void Connection::inject_segment(rust::Str id, uint16_t count) {
 
 Server::~Server() { IedServer_stop(server.get()); }
 }
-
-// v1.6.3 calls this from MmsServerConnection_destroy even when the obtain-file
-// service is compiled out. No upload tasks can exist in this configuration.
-extern "C" void mmsServerConnection_stopFileUploadTasks(MmsServerConnection) {}
