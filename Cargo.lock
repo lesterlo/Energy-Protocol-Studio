@@ -205,7 +205,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "bacnet"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "cmake",
  "cxx",
@@ -1164,7 +1164,7 @@ dependencies = [
 
 [[package]]
 name = "energy-protocol-studio"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "directories",
  "eframe",
@@ -1179,7 +1179,7 @@ dependencies = [
 
 [[package]]
 name = "engine"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "async-snmp",
  "bacnet",
@@ -2059,7 +2059,7 @@ dependencies = [
 
 [[package]]
 name = "iec61850"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "cmake",
  "cxx",
@@ -2372,7 +2372,7 @@ dependencies = [
 
 [[package]]
 name = "mcp"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "engine",
  "ring",
@@ -4520,7 +4520,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ui-egui"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",

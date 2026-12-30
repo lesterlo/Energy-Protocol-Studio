@@ -6,7 +6,7 @@ default-members = ["apps/energy-protocol-studio"]
 [workspace.package]
 edition = "2024"
 rust-version = "1.95"
-version = "0.0.1"
+version = "0.1.0"
 license = "GPL-3.0-only"
 
 [workspace.dependencies]
