@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Energy Protocol Studio
-Comment=Inspect MQTT, EtherNet/IP, BACnet, Modbus and IEC 61850 devices
+Comment=Inspect SNMP, MQTT, EtherNet/IP, BACnet, Modbus and IEC 61850 devices
 Exec=energy-protocol-studio
 Icon=energy-protocol-studio
 Terminal=false
 StartupWMClass=Energy Protocol Studio
 Categories=Network;
-Keywords=MQTT;Broker;EtherNet/IP;CIP;BACnet;MS/TP;Modbus;TCP;RTU;IEC 61850;MMS;IED;SCL;GOOSE;RCB;
+Keywords=SNMP;MIB;MQTT;Broker;EtherNet/IP;CIP;BACnet;MS/TP;Modbus;TCP;RTU;IEC 61850;MMS;IED;SCL;GOOSE;RCB;

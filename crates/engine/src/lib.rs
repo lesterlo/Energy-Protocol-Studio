@@ -11,6 +11,7 @@ mod sample;
 pub mod scl;
 mod serial;
 mod session;
+pub mod snmp;
 pub use sample::{export_csv, now as now_utc};
 use serde::{Deserialize, Serialize};
 pub use session::Session;

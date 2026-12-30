@@ -1,0 +1,178 @@
+-- Synthetic readings and alarm notifications for Energy Protocol Studio, by Lester Lo.
+-- The enterprise number is reserved for documentation by RFC 5612.
+EXAMPLE-METER-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE, enterprises,
+    Gauge32, Integer32, Counter64, Unsigned32
+        FROM SNMPv2-SMI
+    TEXTUAL-CONVENTION, DisplayString, DateAndTime
+        FROM SNMPv2-TC;
+
+exampleMeter MODULE-IDENTITY
+    LAST-UPDATED "202612301400Z"
+    ORGANIZATION "Lester Lo"
+    CONTACT-INFO "Energy Protocol Studio"
+    DESCRIPTION  "An illustrative meter with read-only values and alarms."
+    REVISION     "202612301400Z"
+    DESCRIPTION  "Added meterAlarm and its notification-only fields."
+    REVISION     "202612300000Z"
+    DESCRIPTION  "Initial version."
+    ::= { enterprises 32473 1 }
+
+Tenths ::= TEXTUAL-CONVENTION
+    DISPLAY-HINT "d-1"
+    STATUS current
+    DESCRIPTION "An unsigned measurement with one implied decimal place."
+    SYNTAX Gauge32
+
+Hundredths ::= TEXTUAL-CONVENTION
+    DISPLAY-HINT "d-2"
+    STATUS current
+    DESCRIPTION "An unsigned measurement with two implied decimal places."
+    SYNTAX Gauge32
+
+PowerFactor ::= TEXTUAL-CONVENTION
+    DISPLAY-HINT "d-3"
+    STATUS current
+    DESCRIPTION "A signed ratio with three implied decimal places."
+    SYNTAX Integer32 (-1000..1000)
+
+measurements OBJECT IDENTIFIER ::= { exampleMeter 1 }
+
+meterVoltage OBJECT-TYPE
+    SYNTAX Tenths
+    UNITS "V"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "RMS voltage at the meter input, in tenths of a volt."
+    ::= { measurements 1 }
+
+meterCurrent OBJECT-TYPE
+    SYNTAX Hundredths
+    UNITS "A"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "RMS current in hundredths of an ampere."
+    ::= { measurements 2 }
+
+meterPower OBJECT-TYPE
+    SYNTAX Integer32
+    UNITS "W"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Active power in watts. Positive values indicate import."
+    ::= { measurements 3 }
+
+meterFrequency OBJECT-TYPE
+    SYNTAX Hundredths
+    UNITS "Hz"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Line frequency in hundredths of a hertz."
+    ::= { measurements 4 }
+
+meterPowerFactor OBJECT-TYPE
+    SYNTAX PowerFactor
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Ratio of active power to apparent power, in thousandths."
+    ::= { measurements 5 }
+
+meterEnergy OBJECT-TYPE
+    SYNTAX Counter64
+    UNITS "Wh"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Imported energy in watt-hours since the last reset."
+    ::= { measurements 6 }
+
+meterNotifications OBJECT IDENTIFIER ::= { exampleMeter 0 }
+alarmFields OBJECT IDENTIFIER ::= { exampleMeter 3 }
+
+alarmCode OBJECT-TYPE
+    SYNTAX Integer32 (1..2147483647)
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Stable alarm condition code. The code defines measurement units and scale."
+    ::= { alarmFields 1 }
+
+alarmOccurrenceId OBJECT-TYPE
+    SYNTAX DisplayString (SIZE (1..64))
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Printable ASCII identifier unique per meter across restarts.
+                 Keep it unchanged from the first raise through the final clear."
+    ::= { alarmFields 2 }
+
+alarmResource OBJECT-TYPE
+    SYNTAX DisplayString (SIZE (1..64))
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Stable printable ASCII identifier of the affected resource."
+    ::= { alarmFields 3 }
+
+alarmSeverity OBJECT-TYPE
+    SYNTAX INTEGER {
+        critical(1), major(2), minor(3), warning(4), information(5)
+    }
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Current severity. A clear repeats the last raised severity."
+    ::= { alarmFields 4 }
+
+alarmState OBJECT-TYPE
+    SYNTAX INTEGER { raised(1), cleared(2) }
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "A raise starts or updates an occurrence. A clear ends it permanently."
+    ::= { alarmFields 5 }
+
+alarmSequence OBJECT-TYPE
+    SYNTAX Unsigned32 (1..4294967295)
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Strictly increasing revision within one occurrence.
+                 Retransmissions repeat the same revision. Never wrap."
+    ::= { alarmFields 6 }
+
+alarmTimestamp OBJECT-TYPE
+    SYNTAX DateAndTime (SIZE (11))
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Event time in UTC. Include the three offset octets for +00:00."
+    ::= { alarmFields 7 }
+
+alarmMessage OBJECT-TYPE
+    SYNTAX DisplayString (SIZE (0..255))
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Printable ASCII text for display. Empty text is permitted."
+    ::= { alarmFields 8 }
+
+alarmMeasurement OBJECT-TYPE
+    SYNTAX Integer32
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Optional observed value in the units and scale defined by alarmCode."
+    ::= { alarmFields 9 }
+
+alarmThreshold OBJECT-TYPE
+    SYNTAX Integer32
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Optional limit in the same units and scale as alarmMeasurement."
+    ::= { alarmFields 10 }
+
+meterAlarm NOTIFICATION-TYPE
+    OBJECTS {
+        alarmCode, alarmOccurrenceId, alarmResource, alarmSeverity,
+        alarmState, alarmSequence, alarmTimestamp, alarmMessage
+    }
+    STATUS current
+    DESCRIPTION "Reports a meter alarm raise, update or terminal clear.
+                 Include each listed scalar instance in order. The sender
+                 may append alarmMeasurement and alarmThreshold when available."
+    ::= { meterNotifications 1 }
+
+END

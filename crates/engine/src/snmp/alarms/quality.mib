@@ -1,0 +1,58 @@
+-- A fictional weather station for Energy Protocol Studio by Lester Lo.
+LAB-QUALITY-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, NOTIFICATION-TYPE, enterprises
+        FROM SNMPv2-SMI;
+
+labStation MODULE-IDENTITY
+    LAST-UPDATED "202612300000Z"
+    ORGANIZATION "Lester Lo"
+    CONTACT-INFO "Energy Protocol Studio"
+    DESCRIPTION "A laboratory weather station."
+    REVISION "202612300000Z"
+    DESCRIPTION "Initial example."
+    ::= { enterprises 32473 42 }
+
+labEvents OBJECT IDENTIFIER ::= { labStation 0 }
+labFields OBJECT IDENTIFIER ::= { labStation 5 }
+
+labRevision OBJECT-TYPE
+    SYNTAX OCTET STRING (SIZE (4))
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Four hexadecimal digits identifying a calibration sheet."
+    ::= { labFields 21 }
+
+labState OBJECT-TYPE
+    SYNTAX INTEGER { fresh(9), unavailable(7) }
+    MAX-ACCESS accessible-for-notify
+    STATUS current
+    DESCRIPTION "Whether the station can supply current observations."
+    ::= { labFields 33 }
+
+labQualityChange NOTIFICATION-TYPE
+    OBJECTS { labRevision, labState }
+    STATUS current
+    DESCRIPTION "Weather readings stopped or resumed."
+    ::= { labEvents 17 }
+
+labTest NOTIFICATION-TYPE
+    OBJECTS { labRevision }
+    STATUS current
+    DESCRIPTION "Operator requested a delivery check."
+    ::= { labEvents 23 }
+
+labAgentStarted NOTIFICATION-TYPE
+    OBJECTS { labRevision }
+    STATUS current
+    DESCRIPTION "The weather station's SNMP service started."
+    ::= { labEvents 26 }
+
+labFanChange NOTIFICATION-TYPE
+    OBJECTS { labRevision, labState }
+    STATUS current
+    DESCRIPTION "Independent ventilation telemetry."
+    ::= { labEvents 45 }
+
+END

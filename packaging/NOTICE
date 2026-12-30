@@ -38,3 +38,10 @@ https://github.com/LabOverWire/mqtt-lib
 The MQTT client includes OpenSSL 4.1.0 under the Apache License,
 Version 2.0. Copyright The OpenSSL Project Authors.
 https://openssl-library.org/
+
+The SNMP manager includes async-snmp 0.20.2 and mib-rs 0.10.0
+distributed under the Apache License, Version 2.0.
+Copyright (c) 2025 The async-snmp Authors
+Copyright (c) 2026 The mib-rs Authors
+https://github.com/lukeod/async-snmp
+https://github.com/lukeod/mib-rs

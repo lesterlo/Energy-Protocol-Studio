@@ -79,6 +79,7 @@ fn details(ui: &mut Ui, colors: Palette) {
                 ("MQTT", "3.1.1 and 5.0  ·  Client and test broker"),
                 ("EtherNet/IP", "Explicit CIP messaging  ·  Read only"),
                 ("PROFINET", "Offline meter lab and PCAP replay"),
+                ("SNMP", "v2c and v3  ·  Read only"),
             ] {
                 ui.label(name);
                 ui.weak(support);

@@ -11,6 +11,7 @@ pub(super) enum Protocol {
     EthernetIp,
     Mqtt,
     Profinet,
+    Snmp,
 }
 
 #[derive(PartialEq)]
@@ -71,6 +72,7 @@ impl Workbench {
             || self.goose.view.running
             || self.reports.active.is_some()
             || self.server.is_some();
+        let count = self.snmp.unacknowledged();
         let rail = &mut self.rail;
         let slot = Panel::left("protocols")
             .exact_size(72.)
@@ -139,6 +141,12 @@ impl Workbench {
                         self.profinet.active(),
                         Destination::Workspace(Protocol::Profinet),
                     ),
+                    (
+                        icon::PULSE,
+                        "SNMP",
+                        self.snmp.active(),
+                        Destination::Workspace(Protocol::Snmp),
+                    ),
                     (icon::INFO, "About", false, Destination::About),
                 ]
                 .into_iter()
@@ -171,15 +179,19 @@ impl Workbench {
                     .fill(if selected { c.tint } else { c.panel })
                     .stroke(egui::Stroke::NONE);
                     let response = ui.put(bounds, button);
-                    let response = if expanded && !live {
-                        response
-                    } else {
-                        response.on_hover_text(if live {
-                            format!("{name} • Active")
+                    let response =
+                        if destination == Destination::Workspace(Protocol::Snmp) && count > 0 {
+                            snmp::badge(ui, c, bounds.right_bottom() + vec2(0., -8.), count);
+                            response.on_hover_text(format!("SNMP • {count} unacknowledged alarms"))
+                        } else if expanded && !live {
+                            response
                         } else {
-                            name.into()
-                        })
-                    };
+                            response.on_hover_text(if live {
+                                format!("{name} • Active")
+                            } else {
+                                name.into()
+                            })
+                        };
                     if live {
                         ui.painter().circle_filled(
                             bounds.right_top() + vec2(-7., 7.),

@@ -2,7 +2,7 @@
 
 Energy Protocol Studio is an open source desktop app by Lester Lo.
 
-[Test PROFINET offline](#test-profinet-offline) with a simulated DC meter or local Ethernet capture. [Test MQTT](#test-mqtt) with a client, embedded broker and synthetic energy meter. [Test EtherNet/IP](#test-ethernetip) devices, read CIP attributes and monitor meter assemblies. Browse IEC 61850 devices, poll MMS watch points, inspect station files and monitor reports on Linux, macOS or Windows. [Listen to GOOSE](#listen-to-goose) or try three simulated streams in memory. [Explore BACnet devices](#test-bacnetip-or-mstp) over IPv4 or serial MS/TP, or use the [Modbus workspace](#test-modbus-tcp-or-serial-rtu) to test TCP or serial RTU devices and inspect the exchanged bytes. The optional MCP interface shares the IEC 61850 session only.
+[Test SNMP](#test-snmp) with a local MIB, read-only queries, live watches and incoming alarms. [Test PROFINET offline](#test-profinet-offline) with a simulated DC meter or local Ethernet capture. [Test MQTT](#test-mqtt) with a client, embedded broker and synthetic energy meter. [Test EtherNet/IP](#test-ethernetip) devices, read CIP attributes and monitor meter assemblies. Browse IEC 61850 devices, poll MMS watch points, inspect station files and monitor reports on Linux, macOS or Windows. [Listen to GOOSE](#listen-to-goose) or try three simulated streams in memory. [Explore BACnet devices](#test-bacnetip-or-mstp) over IPv4 or serial MS/TP, or use the [Modbus workspace](#test-modbus-tcp-or-serial-rtu) to test TCP or serial RTU devices and inspect the exchanged bytes. The optional MCP interface shares the IEC 61850 session only.
 
 **IEC 61850 access is read-only until you confirm a report subscription on the desktop.** Monitoring one report control block (RCB) requires reservation, enable and cleanup writes. Review the [write policy and recovery steps](#report-writes-and-recovery) before connecting to equipment. **Modbus writes and raw requests can change equipment state.** Every such request requires a separate confirmation.
 
@@ -102,6 +102,37 @@ open "dist/Energy Protocol Studio.app"
 ```
 
 For a functional test, use the [local IED walkthrough](#try-a-local-ied) with the packaged app.
+
+## Test SNMP
+
+Open **SNMP** in the desktop app. See the [workspace design previews](docs/design/snmp/). The manager reads one agent over UDP (default port `161`). To try it without equipment, start the synthetic meter from the repository root.
+
+```sh
+cargo run --locked -p engine --example snmp_sim
+```
+
+1. Select **SNMPv2c**, enter agent `127.0.0.1`, port `1161` and community `public`. **Connect** prepares the UDP session. **Test agent** reads `sysUpTime.0`. If the agent returns `noSuchObject` or `noSuchInstance`, the manager tries one GETNEXT from `1.3.6.1.4.1` (enterprises). **Requests** shows the readable OID or an error. Manual GET requests never use this fallback.
+2. In **MIB Browser**, choose **Load MIBs** and open [EXAMPLE-METER-MIB.mib](docs/EXAMPLE-METER-MIB.mib). Select `meterVoltage` and choose **Read**. The scalar instance `.0` returns a raw Gauge32 of `2305`, displayed as **230.5 V**.
+3. Choose **Add to watch**. Read once or poll at the default 1 s interval (100 ms minimum). Failed reads flag the point and preserve its last good value and UTC time. Stop polling before sending a manual request.
+4. In **Requests**, use **GET** with `EXAMPLE-METER-MIB::meterVoltage.0` or its numeric OID `1.3.6.1.4.1.32473.1.1.1.0`. Separate multiple OIDs with commas. Numeric requests work without a MIB. Try **WALK** or **BULKWALK** on `1.3.6.1.4.1.32473.1.1` for all six readings. **GETNEXT** and **GETBULK** can return objects outside that subtree. Use 1–100 repetitions for bulk operations.
+5. In **Traffic**, match each request to its outcome by the local exchange ID. Inspect decoded bindings, UTC time and latency. Byte totals include retries and SNMPv3 discovery. A timeout is a local outcome. The manager keeps no raw packets.
+6. Disconnect and select **SNMPv3**. Try user `reader`, security level `authPriv`, SHA-256 with `example-auth` and AES-128 with `example-priv`. Leave the context empty or enter `lab`. Reconnect and test the agent again. Stop the simulator with Ctrl+C.
+
+Use these example credentials only on loopback. SNMPv2c exposes the community and values in plaintext. SNMPv3 USM supports `noAuthNoPriv`, `authNoPriv` and `authPriv` with no automatic downgrade. Only `authPriv` encrypts the values. Match the agent's authentication and privacy algorithms. For AES-192 and AES-256, **B** means Blumenthal and **R** means Reeder key extension.
+
+### Receive SNMP alarms
+
+The **Listener** runs independently of the manager. Open **SNMP → Alarms**, set **Bind address** and **Source IP** to `127.0.0.1` and leave **UDP port** at `1162`. Choose **SNMPv3**, user `reader`, context `lab`, `authPriv`, SHA-256 with `example-auth` and AES-128 with `example-priv`. Choose **Start listener** and wait for **Listening**. Stop any previous simulator with Ctrl+C, then run the following command.
+
+```sh
+cargo run --locked -p engine --example snmp_sim -- --alarms v3
+```
+
+- The meter sends eight notifications, four seconds apart. In **Active**, select the critical voltage alarm and choose **Acknowledge**. This marks it reviewed locally. A current warning appears alongside it. The voltage update keeps the acknowledgment. Only a clear from the meter ends each occurrence.
+- In **History**, check for two raises, an update, a duplicate, a late revision, an unknown Trap and two clears. Select a row to inspect its origin, security level, ordered bindings and response status. Load the example MIB for names and descriptions. Informs get automatic protocol replies. Traps get none.
+- The manager can keep reading UDP port `1161` during and after this sequence. The alarm readings are scripted snapshots independent of the fixed polling samples. Stop the simulator with Ctrl+C. To repeat with **SNMPv2c**, stop the listener, choose community `public`, restart it and substitute `--alarms v2c` in the command. Running without arguments starts only the read-only agent.
+
+See the [synthetic meter alarm profile](docs/snmp-alarms.md) for notification OIDs, field types, units, delivery rules and retention limits. On another network, bind one local interface, allow one literal sender IP of the same address family and confirm the non-loopback endpoint. Prefer authenticated, encrypted SNMPv3.
 
 ## Test PROFINET offline
 
@@ -463,6 +494,7 @@ MCP clients can connect to saved profiles, change watches, start polling, discon
 - IEC 61850 profiles and watch points are stored in `profiles.json` in the configuration directory. Linux uses `$XDG_CONFIG_HOME/energyprotocolstudio` or `~/.config/energyprotocolstudio`. macOS uses `~/Library/Application Support/org.EnergyProtocolStudio.EnergyProtocolStudio`. Windows uses `%LOCALAPPDATA%\EnergyProtocolStudio\EnergyProtocolStudio\config`. To override the directory, set `EPT_CONFIG_DIR` to the same absolute path for the desktop and the MCP relay. The app locks the profile store to one desktop instance.
 - The running session retains the last 10,000 samples and 500 activity entries in memory across connections. CSV contains retained samples with profile IDs, UTC observation and device times, raw timestamp bytes, value types, quality and diagnostics. Import long integers as text in spreadsheets to preserve precision.
 - The client supports one plain MMS association over TCP at a time. Use an authorized, trusted test network. The MMS client has no TLS, power-system controls, GOOSE publishing, sampled values or file transfer. The client excludes the control functional constraint `CO` because reading a select-before-operate object may initiate a selection. MMS writes are limited to the [report policy](#report-writes-and-recovery).
+- SNMP settings, credentials, local MIBs, up to 256 watch points and 256 traffic entries stay in memory. Disconnecting stops polling and clears readings and traffic. Watch OIDs survive reconnects to the same host and port. Select local MIBs and their imports together (64 files, 8 MiB total, 50,000 nodes). Walks stop at the selected row limit (10,000 maximum) or 16 MiB of responses. The independent listener keeps active alarms, local acknowledgments and history in memory. Starting a different sender replaces them once listening succeeds. Only the SNMPv3 listener engine ID and boots counter persist with a checksum in `snmp-listener.engine`. SNMP has no SET or MCP access.
 - PROFINET keeps up to 256 streams, 256 watch points across all streams, 256 recent frames, one pinned frame, 10,000 samples and 1,000 events in memory. Switching workspaces leaves the session running. The app never restores files, layouts or virtual settings on launch. MCP has no PROFINET access.
 - MQTT settings, credentials, watches and traffic stay in memory. Stopping the broker discards its sessions, queues and retained messages. Traffic keeps at most 1,000 rows within 16 MiB. The topic tree shows received messages for the selected role and session still in that history. Check the dropped and evicted counters for gaps. The client supports up to 256 subscriptions and 256 watches. The maximum publication payload is 1 MiB and the Will limit is 65,535 bytes. MCP has no MQTT access.
 - Modbus uses one independent desktop connection. The last 500 exchanges are retained in memory. MCP has no access to Modbus operations or traffic.
@@ -495,6 +527,8 @@ cargo fmt --all --check
 cargo clippy --locked --workspace --all-features --all-targets -- -D warnings
 cargo test --locked --workspace --all-features
 ```
+
+`crates/engine/src/snmp` uses separate manager and listener workers. Run `cargo test --locked -p engine snmp` for MIB parsing, manager operations and alarm state. Run `cargo test --locked -p engine --test snmp_listener --test snmp_sim` for loopback Traps and Informs, all three SNMPv3 security levels, rejection and overload handling, persistent engine state and alarms during polling.
 
 `crates/engine/src/mqtt` runs Eclipse Paho on a client worker and the mqtt5 broker on an independent Tokio runtime. Run `cargo test --locked -p engine --test mqtt` for loopback integration checks including OpenSSL-generated TLS fixtures. Run `cargo test --locked -p ui-egui mqtt` for desktop confirmation, watch and history checks.
 
@@ -534,6 +568,8 @@ Pushes to `main` upload test packages as [Desktop CI artifacts](https://github.c
 After tests and packaging pass on Ubuntu 24.04, macOS 15 Apple Silicon and Windows Server 2025 x64, GitHub Actions creates a **draft** release. Review the Debian package, AppImage, Apple Silicon DMG, Windows x64 MSI, `SHA256SUMS` and the source tarball with the pinned libiec61850 and bacnet-stack submodules before publishing manually.
 
 ## License
+
+The SNMP manager uses async-snmp and mib-rs under the [Apache License 2.0](packaging/licenses/Apache-2.0).
 
 The MQTT client links Eclipse Paho Rust and C under the [Eclipse Distribution License](packaging/licenses/EDL-1.0). The embedded mqtt5 broker and vendored OpenSSL use the [Apache License 2.0](packaging/licenses/Apache-2.0). See the [packaging notices](packaging/NOTICE).
 
