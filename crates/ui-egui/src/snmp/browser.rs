@@ -334,11 +334,13 @@ impl Browser {
             );
             ui.weak(format!(
                 "{}   /   {}   ·   {}",
-                result.value.kind(),
+                type_name(&result.value),
                 latency(session.elapsed),
                 session.observed.as_deref().unwrap_or("—")
             ));
-            ui.monospace(preview(format!("Raw value   {}", result.value), 4096));
+            if !result.value.is_exception() {
+                ui.monospace(format!("Raw value   {}", raw_value(&result.value)));
+            }
         }
         watch
     }
@@ -377,7 +379,11 @@ impl View {
             }
             return;
         }
-        ui.weak(format!("{} named nodes", browser.catalog.entries().len()));
+        ui.weak(count_label(
+            browser.catalog.entries().len(),
+            "named node",
+            "named nodes",
+        ));
         ui.add_space(8.);
         let left = if ui.available_width() < 690. {
             220.

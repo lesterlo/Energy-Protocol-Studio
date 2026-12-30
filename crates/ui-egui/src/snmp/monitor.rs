@@ -78,8 +78,8 @@ impl View {
             .filter(|w| w.latest.is_none() && w.error.is_some())
             .count();
         ui.weak(format!(
-            "{} objects   ·   {good} good   ·   {stale} stale   ·   {failed} failed",
-            rows.len()
+            "{}   ·   {good} good   ·   {stale} stale   ·   {failed} failed",
+            count_label(rows.len(), "object", "objects")
         ));
         let catalog = &self.browser.catalog;
         let columns = [
@@ -102,7 +102,7 @@ impl View {
             let kind = w
                 .latest
                 .as_ref()
-                .map_or_else(|| "—".into(), |v| v.kind().to_string());
+                .map_or_else(|| "—".into(), |v| type_name(v).into());
             let value = w
                 .latest
                 .as_ref()
@@ -156,7 +156,7 @@ impl View {
         let session = &mut self.session;
         ui.horizontal_wrapped(|ui| {
             ui.heading("Traffic inspector");
-            ui.weak(format!("{} entries", session.traffic.len()));
+            ui.weak(count_label(session.traffic.len(), "entry", "entries"));
             if ui
                 .add_enabled(!session.busy && !session.polling, Button::new("Clear log"))
                 .clicked()
@@ -249,7 +249,7 @@ impl View {
                         ui.weak(format!("Latency   {}", latency(part.latency)));
                     }
                 }
-                ui.label(c.caption(format!("{} BINDINGS", frame.bindings.len())));
+                ui.label(c.caption(count_label(frame.bindings.len(), "BINDING", "BINDINGS")));
                 for row in &frame.bindings {
                     binding(ui, c, &self.browser.catalog, &row.oid, &row.value);
                     ui.separator();

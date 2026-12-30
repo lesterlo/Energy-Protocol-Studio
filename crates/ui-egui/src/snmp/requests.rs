@@ -184,8 +184,8 @@ impl View {
                 ui.colored_label(
                     c.accent,
                     format!(
-                        "{} objects   ·   {}   ·   {time} UTC",
-                        rows.len(),
+                        "{}   ·   {}   ·   {time} UTC",
+                        count_label(rows.len(), "object", "objects"),
                         latency(session.elapsed)
                     ),
                 );
@@ -230,7 +230,7 @@ impl View {
                 [
                     (oid.clone(), c.blue),
                     (if name == oid { "—".into() } else { name }, c.text),
-                    (row.value.kind().to_string(), c.quiet),
+                    (type_name(&row.value).into(), c.quiet),
                     (catalog.display(&row.oid, &row.value), c.text),
                     status,
                 ]

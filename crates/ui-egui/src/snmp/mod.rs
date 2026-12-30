@@ -166,9 +166,45 @@ fn parse<T: std::str::FromStr>(s: &str, label: &str) -> Result<T, String> {
     s.trim().parse().map_err(|_| format!("Invalid {label}."))
 }
 
+fn count_label(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
+fn type_name(value: &Value) -> &'static str {
+    match value {
+        Value::Integer(_) => "Integer32",
+        Value::OctetString(_) => "OCTET STRING",
+        Value::Null => "NULL",
+        Value::ObjectIdentifier(_) => "OBJECT IDENTIFIER",
+        Value::IpAddress(_) => "IpAddress",
+        Value::Counter32(_) => "Counter32",
+        Value::Gauge32(_) => "Gauge32",
+        Value::UInteger32(_) => "UInteger32",
+        Value::TimeTicks(_) => "TimeTicks",
+        Value::Opaque(_) => "Opaque",
+        Value::Nsap(_) => "NsapAddress",
+        Value::Counter64(_) => "Counter64",
+        Value::NoSuchObject => "noSuchObject",
+        Value::NoSuchInstance => "noSuchInstance",
+        Value::EndOfMibView => "endOfMibView",
+        _ => "Unknown",
+    }
+}
+
+fn raw_value(value: &Value) -> String {
+    match value {
+        Value::TimeTicks(ticks) => format!("{ticks} (1/100 s)"),
+        _ => preview(value.to_string(), 4096),
+    }
+}
+
 fn binding(ui: &mut Ui, c: Palette, catalog: &Catalog, oid: &Oid, value: &Value) {
-    ui.colored_label(c.blue, catalog.name(oid));
-    ui.monospace(oid.to_string());
+    let name = catalog.name(oid);
+    let numeric = oid.to_string();
+    if name != numeric {
+        ui.colored_label(c.blue, name);
+    }
+    ui.monospace(numeric);
     if !matches!(value, Value::Null) {
         ui.colored_label(
             if value.is_exception() {
@@ -178,13 +214,16 @@ fn binding(ui: &mut Ui, c: Palette, catalog: &Catalog, oid: &Oid, value: &Value)
             },
             preview(catalog.display(oid, value), 4096),
         );
-        ui.colored_label(
-            c.quiet,
-            preview(
-                format!("{}    /    Raw value   {value}", value.kind()),
-                4096,
-            ),
-        );
+        if !value.is_exception() {
+            ui.colored_label(
+                c.quiet,
+                format!(
+                    "{}    /    Raw value   {}",
+                    type_name(value),
+                    raw_value(value)
+                ),
+            );
+        }
     }
 }
 

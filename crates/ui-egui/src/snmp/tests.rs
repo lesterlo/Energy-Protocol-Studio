@@ -132,6 +132,23 @@ fn desktop_layout_navigation_masking_and_decoded_values() {
             find(&empty, "Load MIBs");
             find(&empty, "Community");
             assert!(find(&empty, "Read only").right() > size.x - 40.);
+            let sized = run(&mut app, vec![]);
+            let agent = find(&sized, "127.0.0.1");
+            let field = sized
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    Shape::Rect(r) if r.rect.contains(agent.center()) && r.rect.height() < 35. => {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let min_width = if size.x > 1100. { 190. } else { 140. };
+            assert!(
+                field.width() >= min_width,
+                "Agent field too short at {size:?}: {field:?}"
+            );
             press(&mut app, "SNMPv3");
             for (level, label) in [
                 (SecurityLevel::NoAuthNoPriv, "noAuthNoPriv"),
@@ -186,7 +203,25 @@ fn desktop_layout_navigation_masking_and_decoded_values() {
             app.snmp.session.watches.clear();
             run(&mut app, vec![]);
             assert!(app.snmp.watch.selection.is_none());
-            press(&mut app, "Requests");
+            app.snmp.browser = Browser::default();
+            app.snmp.request.sequence = Some(app.snmp.session.sequence);
+            let uptime = "1.3.6.1.2.1.1.3.0";
+            app.snmp.session.results = vec![VarBind::new(
+                app.snmp.browser.catalog.resolve(uptime).unwrap(),
+                Value::TimeTicks(2849),
+            )];
+            let result = press(&mut app, "Requests");
+            find(&result, "1 object   ·   —   ·   — UTC");
+            find(&result, "TimeTicks");
+            find(&result, "TimeTicks    /    Raw value   2849 (1/100 s)");
+            let numeric_labels = result
+                .shapes
+                .iter()
+                .filter(|shape| matches!(&shape.shape,Shape::Text(t) if t.galley.text()==uptime))
+                .count();
+            // Input, table, and one numeric label in the inspector.
+            assert_eq!(numeric_labels, 3);
+            load(&mut app.snmp, example());
             for op in ["GET", "GETNEXT", "GETBULK", "WALK", "BULKWALK"] {
                 let out = press(&mut app, op);
                 find(&out, "Run");
@@ -234,6 +269,8 @@ fn desktop_layout_navigation_masking_and_decoded_values() {
             });
             let out = press(&mut app, "Traffic");
             find(&out, "RX");
+            find(&out, "1 entry");
+            find(&out, "1 BINDING");
             find(&out, "14:08:32.120");
             find(&out, "230.5 V");
             press(&mut app, "Clear log");

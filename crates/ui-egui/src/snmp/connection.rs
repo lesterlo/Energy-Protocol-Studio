@@ -53,39 +53,39 @@ impl Connection {
 
     fn form(&mut self, ui: &mut Ui, c: Palette) {
         let cfg = &mut self.config;
-        let width = ui.available_width() - 130.;
         ui.label(c.caption("CONNECTION"));
         ui.horizontal(|ui| {
             ui.selectable_value(&mut cfg.version, Version::V2c, "SNMPv2c");
             ui.selectable_value(&mut cfg.version, Version::V3, "SNMPv3");
         });
         Grid::new("SNMP endpoint")
+            .num_columns(2)
             .min_col_width(111.)
             .show(ui, |ui| {
-                input(ui, "Agent", &mut cfg.host, width, false);
-                input(ui, "UDP port", &mut self.port, width, false);
-                input(ui, "Timeout (ms)", &mut self.timeout, width, false);
-                input(ui, "Retries", &mut self.retries, width, false);
+                input(ui, "Agent", &mut cfg.host, false);
+                input(ui, "UDP port", &mut self.port, false);
+                input(ui, "Timeout (ms)", &mut self.timeout, false);
+                input(ui, "Retries", &mut self.retries, false);
             });
         ui.add_space(6.);
         ui.separator();
         ui.label(c.caption("SECURITY"));
         Grid::new("SNMP security")
+            .num_columns(2)
             .min_col_width(111.)
             .show(ui, |ui| {
                 if cfg.version == Version::V2c {
-                    input(ui, "Community", &mut cfg.community, width, true);
+                    input(ui, "Community", &mut cfg.community, true);
                     return;
                 }
-                input(ui, "Username", &mut cfg.username, width, false);
-                input(ui, "Context", &mut cfg.context, width, false);
-                select(ui, "Security level", &mut cfg.level, width, &LEVELS);
+                input(ui, "Username", &mut cfg.username, false);
+                input(ui, "Context", &mut cfg.context, false);
+                select(ui, "Security level", &mut cfg.level, &LEVELS);
                 if cfg.level != Level::NoAuthNoPriv {
                     select(
                         ui,
                         "Authentication",
                         &mut cfg.auth,
-                        width,
                         &[
                             (Auth::Sha256, "SHA-256"),
                             (Auth::Sha384, "SHA-384"),
@@ -95,14 +95,13 @@ impl Connection {
                             (Auth::Md5, "MD5"),
                         ],
                     );
-                    input(ui, "Auth password", &mut cfg.auth_password, width, true);
+                    input(ui, "Auth password", &mut cfg.auth_password, true);
                 }
                 if cfg.level == Level::AuthPriv {
                     select(
                         ui,
                         "Privacy",
                         &mut cfg.privacy,
-                        width,
                         &[
                             (Privacy::Aes128, "AES-128"),
                             (Privacy::Aes192Blumenthal, "AES-192 (B)"),
@@ -111,7 +110,7 @@ impl Connection {
                             (Privacy::Aes256Reeder, "AES-256 (R)"),
                         ],
                     );
-                    input(ui, "Priv password", &mut cfg.priv_password, width, true);
+                    input(ui, "Priv password", &mut cfg.priv_password, true);
                 }
             });
     }
@@ -144,14 +143,14 @@ impl Connection {
     }
 }
 
-fn input(ui: &mut Ui, label: &str, value: &mut String, width: f32, secret: bool) {
+fn input(ui: &mut Ui, label: &str, value: &mut String, secret: bool) {
     ui.label(label);
     ui.add(
         TextEdit::singleline(value)
             .id_salt(label)
             .password(secret)
             .hint_text(if label == "Context" { "Default" } else { "" })
-            .desired_width(width)
+            .desired_width(f32::INFINITY)
             .char_limit(1024),
     );
     ui.end_row();
@@ -168,13 +167,12 @@ fn select<T: Copy + PartialEq>(
     ui: &mut Ui,
     label: &str,
     value: &mut T,
-    width: f32,
     options: &[(T, &'static str)],
 ) {
     ui.label(label);
     ComboBox::from_id_salt(label)
         .selected_text(choice(options, *value))
-        .width(width + 8.)
+        .width(ui.available_width())
         .show_ui(ui, |ui| {
             for &(v, s) in options {
                 ui.selectable_value(value, v, s);
