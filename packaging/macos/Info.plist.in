@@ -27,6 +27,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Connect to MQTT servers and host a test broker on networks you select. Discover and read EtherNet/IP and BACnet/IP devices on your local network. Connect to the IEC 61850 and Modbus TCP devices you specify to read data and send confirmed commands. Passively monitor IEC 61850 GOOSE messages on the Ethernet interface you select.</string>
+    <string>Read and monitor SNMP agents you select. Connect to MQTT servers and host a test broker on networks you select. Discover and read EtherNet/IP and BACnet/IP devices on your local network. Connect to the IEC 61850 and Modbus TCP devices you specify to read data and send confirmed commands. Passively monitor IEC 61850 GOOSE messages on the Ethernet interface you select.</string>
 </dict>
 </plist>

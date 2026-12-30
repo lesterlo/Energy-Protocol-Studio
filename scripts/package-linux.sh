@@ -42,7 +42,8 @@ Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Depends: ${deps#shlibs:Depends=}, ca-certificates, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon-x11-0, libxkbcommon0, libwayland-client0, libwayland-egl1, libegl1, libvulkan1, libdbus-1-3
 Recommends: xdg-desktop-portal, mesa-vulkan-drivers | vulkan-icd
 Suggests: wireshark-common
-Description: MQTT, EtherNet/IP, BACnet, IEC 61850 and Modbus tester
+Description: SNMP, MQTT, EtherNet/IP, BACnet, IEC 61850 and Modbus tester
+ Read SNMPv2c and SNMPv3 agents, browse local MIBs and monitor values.
  Run an MQTT client and local broker, monitor topics and confirm publishes.
  Discover EtherNet/IP devices, read CIP attributes and monitor assemblies.
  Discover BACnet/IP and MS/TP devices, browse objects and monitor properties.
