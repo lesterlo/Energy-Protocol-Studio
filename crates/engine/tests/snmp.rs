@@ -227,6 +227,110 @@ async fn receive(socket: &UdpSocket) -> (Vec<u8>, std::net::SocketAddr) {
     (data, peer)
 }
 
+async fn reply(socket: &UdpSocket, request_oid: &Oid, response: VarBind) {
+    use async_snmp::{
+        DecodeConfig, ResponsePdu,
+        message::{CommunityMessage, Message},
+    };
+    let (data, sender) = receive(socket).await;
+    let request = Message::decode(data.into(), DecodeConfig::default())
+        .unwrap()
+        .value
+        .into_pdu()
+        .unwrap();
+    assert_eq!(request.varbinds(), &[VarBind::null(request_oid.clone())]);
+    let response = ResponsePdu::success(
+        async_snmp::Version::V2c,
+        request.request_id(),
+        vec![response],
+    )
+    .unwrap();
+    let bytes = CommunityMessage::v2c("public", response)
+        .unwrap()
+        .encode()
+        .unwrap();
+    socket.send_to(&bytes, sender).await.unwrap();
+}
+
+#[tokio::test]
+async fn snmp_test_agent_checks_uptime_then_one_readable_object_only_if_missing() {
+    let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let cfg = Config {
+        port: socket.local_addr().unwrap().port(),
+        timeout_ms: 500,
+        retries: 0,
+        ..Config::default()
+    };
+    let mut session = Session::default();
+    prepare(&mut session, cfg).await;
+    let uptime = parse_oid("1.3.6.1.2.1.1.3.0").unwrap();
+    let root = parse_oid("1.3.6.1.4.1").unwrap();
+    let scalar = |value| VarBind::new(uptime.clone(), value);
+    session.test_agent().unwrap();
+    reply(&socket, &uptime, scalar(Value::TimeTicks(10))).await;
+    drain(&mut session).await;
+    assert_eq!(session.results, [scalar(Value::TimeTicks(10))]);
+    assert!(session.status.contains("sysUpTime.0"));
+    assert_eq!(session.traffic.len(), 2);
+
+    for missing in [Value::NoSuchObject, Value::NoSuchInstance] {
+        session.traffic.clear();
+        session.test_agent().unwrap();
+        let sequence = session.sequence;
+        reply(&socket, &uptime, scalar(missing.clone())).await;
+        let sample = VarBind::new(point(1), Value::Gauge32(2305));
+        reply(&socket, &root, sample.clone()).await;
+        drain(&mut session).await;
+        assert_eq!(session.error, None);
+        assert_eq!(session.sequence, sequence);
+        assert_eq!(session.results, [sample]);
+        assert!(session.status.contains("GETNEXT"));
+        assert!(session.status.contains(&point(1).to_string()));
+        assert_eq!(session.traffic.len(), 4);
+        assert_eq!(session.traffic[0].operation, Operation::Get);
+        assert_eq!(session.traffic[1].bindings, [scalar(missing)]);
+        assert_eq!(session.traffic[2].operation, Operation::GetNext);
+        assert_ne!(session.traffic[0].id, session.traffic[2].id);
+    }
+
+    session.traffic.clear();
+    session.test_agent().unwrap();
+    reply(&socket, &uptime, scalar(Value::NoSuchObject)).await;
+    reply(
+        &socket,
+        &root,
+        VarBind::new(root.clone(), Value::EndOfMibView),
+    )
+    .await;
+    drain(&mut session).await;
+    assert!(
+        session
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("no readable object")
+    );
+    assert!(session.results.is_empty());
+    assert_eq!(session.traffic.len(), 4);
+
+    session.traffic.clear();
+    session
+        .request(Operation::Get, vec![uptime.clone()], 0, 1, 1)
+        .unwrap();
+    reply(&socket, &uptime, scalar(Value::NoSuchObject)).await;
+    drain(&mut session).await;
+    assert_eq!(session.error, None);
+    assert_eq!(session.results, [scalar(Value::NoSuchObject)]);
+    assert_eq!(session.traffic.len(), 2);
+
+    session.traffic.clear();
+    session.test_agent().unwrap();
+    drain(&mut session).await;
+    assert!(session.error.as_ref().unwrap().contains("Timeout"));
+    assert_eq!(session.traffic.len(), 2);
+    assert!(session.results.is_empty());
+}
+
 #[tokio::test]
 async fn snmp_watch_preserves_last_good_on_timeout_and_clears_on_reconnect() {
     let agent = agent::spawn(0).await.unwrap();

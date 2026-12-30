@@ -1,4 +1,4 @@
-use super::{Config, Frame, LIMIT, Oid, Operation, SecurityLevel, VarBind, Version};
+use super::{Config, Frame, LIMIT, Oid, Operation, SecurityLevel, Value, VarBind, Version};
 use crate::now_utc;
 use async_snmp::{
     Auth, ClientBuilder, CommandContext, Error, ResponseMetadata, ResponseShapePolicy, Retry,
@@ -135,6 +135,7 @@ pub(super) struct Query {
     pub non_repeaters: u32,
     pub max_repetitions: u32,
     pub row_limit: usize,
+    pub test_agent: bool,
 }
 
 impl Query {
@@ -226,18 +227,18 @@ fn describe_report(status: &ReportStatus) -> String {
 
 pub(super) async fn run(peer: Arc<Peer>, query: Query, tx: mpsc::Sender<Event>) {
     let started = Instant::now();
-    let result = execute(&peer, &query, &tx).await;
+    let result = execute(&peer, query, &tx).await;
     let _ = tx.send(Event::Done(result, started.elapsed())).await;
 }
 
-async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<String, String> {
-    let operation = q.operation;
-    let walking = matches!(operation, Operation::Walk | Operation::BulkWalk);
+async fn execute(peer: &Peer, mut q: Query, tx: &mpsc::Sender<Event>) -> Result<String, String> {
+    let walking = matches!(q.operation, Operation::Walk | Operation::BulkWalk);
     let mut total = 0;
     let mut cursor = q.oids[0].clone();
     let mut walk_bytes = 0;
     let mut watch_error = None;
     loop {
+        let operation = q.operation;
         let oids = if walking {
             std::slice::from_ref(&cursor)
         } else if operation == Operation::Watch {
@@ -264,7 +265,7 @@ async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<Str
         tx.send(Event::Tx(request)).await.map_err(|_| "Cancelled")?;
         let before = peer.observer.stats().sent_message_bytes;
         let start = Instant::now();
-        let reply = peer.read(q, oids).await;
+        let reply = peer.read(&q, oids).await;
         let elapsed = start.elapsed();
         let sent = peer
             .observer
@@ -288,6 +289,15 @@ async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<Str
         };
         let mut rows = bindings.len();
         let mut stop = false;
+        let mut test_status = None;
+        if q.test_agent && error.is_none() {
+            match agent_result(operation, &oids[0], &bindings) {
+                Ok(status) => test_status = status,
+                Err(reason) => error = Some(reason),
+            }
+            // Keep missing and invalid responses in Traffic only.
+            rows = usize::from(test_status.is_some());
+        }
         if walking && error.is_none() {
             // Bound the retained payload as well as the number of rows.
             walk_bytes += bytes;
@@ -344,6 +354,14 @@ async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<Str
             if let Some(e) = error {
                 return Err(e);
             }
+            if q.test_agent {
+                if let Some(status) = test_status {
+                    return Ok(status);
+                }
+                q.operation = Operation::GetNext;
+                q.oids[0] = Oid::new([1, 3, 6, 1, 4, 1]);
+                continue;
+            }
             total += rows;
             if walking && total == q.row_limit {
                 return Ok(format!("{operation} • row limit reached ({total})"));
@@ -354,6 +372,43 @@ async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<Str
         }
         return Ok(operation.row_status(total));
     }
+}
+
+/// Only an explicit missing uptime instance permits a second exchange.
+fn agent_result(
+    op: Operation,
+    requested: &Oid,
+    bindings: &[VarBind],
+) -> Result<Option<String>, String> {
+    let [vb] = bindings else {
+        return Err("Expected one binding from the agent".into());
+    };
+    if op == Operation::Get {
+        if vb.oid != *requested {
+            return Err("Unexpected response OID for sysUpTime.0".into());
+        }
+        return match vb.value {
+            Value::NoSuchObject | Value::NoSuchInstance => Ok(None),
+            Value::TimeTicks(_) => Ok(Some(format!(
+                "Agent verified • GET sysUpTime.0 ({requested})"
+            ))),
+            _ => Err("Expected a TimeTicks value for sysUpTime.0".into()),
+        };
+    }
+    if op != Operation::GetNext
+        || vb.oid <= *requested
+        || vb.oid.validate_for_wire().is_err()
+        || vb.value.is_exception()
+        || matches!(vb.value, Value::Null)
+    {
+        return Err(format!(
+            "sysUpTime.0 unavailable. GETNEXT returned no readable object after {requested}."
+        ));
+    }
+    Ok(Some(format!(
+        "Agent verified • sysUpTime.0 unavailable • GETNEXT returned {}",
+        vb.oid
+    )))
 }
 
 fn walk_page(
@@ -380,7 +435,28 @@ fn walk_page(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::snmp::Value;
+
+    #[test]
+    fn agent_test_rejects_unusable_or_mismatched_bindings() {
+        let root = Oid::new([1, 3, 6, 1, 4, 1]);
+        let next = root.child(32473);
+        for binding in [
+            VarBind::new(next.clone(), Value::NoSuchObject),
+            VarBind::new(next.clone(), Value::NoSuchInstance),
+            VarBind::null(next),
+            VarBind::new(root.clone(), Value::Integer(1)),
+        ] {
+            assert!(agent_result(Operation::GetNext, &root, &[binding]).is_err());
+        }
+        let uptime = async_snmp::notification::oids::sys_uptime();
+        for binding in [
+            VarBind::new(root, Value::NoSuchObject),
+            VarBind::new(uptime.clone(), Value::EndOfMibView),
+            VarBind::new(uptime.clone(), Value::Integer(1)),
+        ] {
+            assert!(agent_result(Operation::Get, &uptime, &[binding]).is_err());
+        }
+    }
 
     #[test]
     fn standard_reports_include_action_and_oid_but_unknown_values_are_omitted() {

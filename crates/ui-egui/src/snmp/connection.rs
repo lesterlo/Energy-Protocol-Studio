@@ -213,12 +213,13 @@ impl View {
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(self.ready(), Button::new("Test agent"))
-                    .on_hover_text("Read sysUpTime.0")
+                    .on_hover_text(
+                        "Read sysUpTime.0. If missing, try one GETNEXT from 1.3.6.1.4.1.",
+                    )
                     .clicked()
                 {
-                    self.request = Request::default();
                     self.tab = Tab::Requests;
-                    self.run_request();
+                    self.request = Request::test_agent(&mut self.session);
                 }
                 if ui.button("Disconnect").clicked() {
                     self.session.disconnect();

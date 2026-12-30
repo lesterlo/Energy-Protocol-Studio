@@ -111,7 +111,7 @@ Open **SNMP** in the desktop app. See the [workspace design previews](docs/desig
 cargo run --locked -p engine --example snmp_sim
 ```
 
-1. Select **SNMPv2c**, enter agent `127.0.0.1`, port `1161` and community `public`. **Connect** prepares the UDP session. Choose **Test agent** to read `sysUpTime.0` and verify a response.
+1. Select **SNMPv2c**, enter agent `127.0.0.1`, port `1161` and community `public`. **Connect** prepares the UDP session. **Test agent** reads `sysUpTime.0`. If the agent returns `noSuchObject` or `noSuchInstance`, the manager tries one GETNEXT from `1.3.6.1.4.1` (enterprises). **Requests** shows the readable OID or an error. Manual GET requests never use this fallback.
 2. In **MIB Browser**, choose **Load MIBs** and open [EXAMPLE-METER-MIB.mib](docs/EXAMPLE-METER-MIB.mib). Select `meterVoltage` and choose **Read**. The scalar instance `.0` returns a raw Gauge32 of `2305`, displayed as **230.5 V**.
 3. Choose **Add to watch**. Read once or poll at the default 1 s interval (100 ms minimum). Failed reads flag the point and preserve its last good value and UTC time. Stop polling before sending a manual request.
 4. In **Requests**, use **GET** with `EXAMPLE-METER-MIB::meterVoltage.0` or its numeric OID `1.3.6.1.4.1.32473.1.1.1.0`. Separate multiple OIDs with commas. Numeric requests work without a MIB. Try **WALK** or **BULKWALK** on `1.3.6.1.4.1.32473.1.1` for all six readings. **GETNEXT** and **GETBULK** can return objects outside that subtree. Use 1–100 repetitions for bulk operations.

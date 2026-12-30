@@ -300,6 +300,19 @@ impl Session {
             non_repeaters,
             max_repetitions,
             row_limit,
+            test_agent: false,
+        })
+    }
+
+    /// Read uptime, with a single GETNEXT for agents lacking that scalar.
+    pub fn test_agent(&mut self) -> Result<(), String> {
+        self.submit(Query {
+            operation: Operation::Get,
+            oids: vec![async_snmp::notification::oids::sys_uptime()],
+            non_repeaters: 0,
+            max_repetitions: 1,
+            row_limit: 1,
+            test_agent: true,
         })
     }
 
@@ -353,6 +366,7 @@ impl Session {
             non_repeaters: 0,
             max_repetitions: 1,
             row_limit: LIMIT,
+            test_agent: false,
         })
     }
 

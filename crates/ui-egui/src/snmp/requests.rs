@@ -9,6 +9,8 @@ pub(super) struct Request {
     pub sequence: Option<u64>,
     selection: usize,
     failure: Option<String>,
+    testing: bool,
+    test_status: Option<String>,
 }
 
 impl Default for Request {
@@ -22,14 +24,32 @@ impl Default for Request {
             sequence: None,
             selection: 0,
             failure: None,
+            testing: false,
+            test_status: None,
         }
     }
 }
 
 impl Request {
+    pub(super) fn test_agent(session: &mut Session) -> Self {
+        session.error = session.test_agent().err();
+        Self {
+            sequence: session.error.is_none().then_some(session.sequence),
+            testing: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn completed(&mut self, session: &Session) {
         if self.sequence == Some(session.sequence) {
             self.failure = session.error.clone();
+            if self.testing
+                && let Some(result) = session.results.first()
+            {
+                // Leave Run set up to read the object that actually responded.
+                self.input = result.oid.to_string();
+                self.test_status = Some(session.status.clone());
+            }
         }
     }
 
@@ -156,6 +176,8 @@ impl View {
             .then_some(self.session.sequence);
         self.request.selection = 0;
         self.request.failure = None;
+        self.request.testing = false;
+        self.request.test_status = None;
     }
 
     pub(super) fn requests(&mut self, ui: &mut Ui, c: Palette) {
@@ -175,6 +197,11 @@ impl View {
             if rows.is_empty() {
                 return;
             }
+        }
+        if !rows.is_empty()
+            && let Some(status) = &self.request.test_status
+        {
+            ui.colored_label(c.accent, status);
         }
         let mut watch = None;
         ui.horizontal_wrapped(|ui| {
@@ -248,5 +275,35 @@ impl View {
         if let Some(oid) = watch {
             self.add_watch(oid);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn agent_test_prepares_a_get_only_if_the_editor_was_not_changed() {
+        let mut session = Session::default();
+        let oid = Oid::new([1, 3, 6, 1, 4, 1, 32473, 1, 1, 1, 0]);
+        session.results.push(engine::snmp::VarBind::new(
+            oid.clone(),
+            Value::Gauge32(2305),
+        ));
+        session.status = format!("Agent verified • GETNEXT returned {oid}");
+        let mut request = Request {
+            testing: true,
+            sequence: Some(session.sequence),
+            ..Request::default()
+        };
+        request.completed(&session);
+        assert_eq!(request.input, oid.to_string());
+        assert_eq!(request.operation, Operation::Get);
+        assert_eq!(request.test_status.as_ref(), Some(&session.status));
+
+        request.input = "meterCurrent.0".into();
+        request.sequence = None;
+        request.completed(&session);
+        assert_eq!(request.input, "meterCurrent.0");
     }
 }
