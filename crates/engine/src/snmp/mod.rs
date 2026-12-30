@@ -1,4 +1,6 @@
-//! Read-only SNMP manager for one UDP target.
+//! Read-only UDP manager, notification listener and alarm tracking.
+pub mod alarms;
+pub mod listener;
 pub mod mib;
 
 pub use async_snmp::{AuthProtocol, Oid, PrivProtocol, SecurityLevel, Value, VarBind};
