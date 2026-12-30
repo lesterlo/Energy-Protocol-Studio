@@ -68,10 +68,11 @@ For example, `07 ea 0c 1e 0e 00 00 00 2b 00 00` represents
 
 ## Occurrence lifecycle
 
-Scope an occurrence ID to the originating meter. A single-peer collector
-can use the source IP and occurrence ID. Keep code and resource constant
-within an occurrence. Never use the UDP source port, SNMP request ID, USM
-engine clock, timestamp or message as an occurrence identifier.
+Studio keys each occurrence by the originating meter's source IP and
+occurrence ID. Use a separate source IP for each meter. Keep code and
+resource constant within an occurrence. Never use the UDP source port,
+SNMP request ID, USM engine clock, timestamp or message as an occurrence
+identifier.
 
 1. Send a complete `raised` snapshot with a fresh ID and sequence 1.
 2. Repeat `raised` with a higher sequence for a change, such as a new
@@ -88,19 +89,35 @@ that ID. Retain closed IDs long enough to cover the retry and reordering
 window. Never reopen a known closed ID on a late raise. Keep conflicting,
 unknown or malformed events out of the active alarm set.
 
-For example, synthetic code `1001` means high RMS voltage in tenths of
-a volt. Resource `input-A` could report `2535` (253.5 V) against `2500`
-(250.0 V). A later clear can carry `2470` (247.0 V). Display unknown
-codes with their raw numbers until a code dictionary defines their units.
+Studio compares each revision with the latest accepted snapshot. A change
+of code or resource is a conflict at any sequence. A clear immediately
+following a raise with a different severity is also a conflict. After a
+sequence gap the collector cannot infer the missing severity, so it accepts
+the clear and flags the gap. A new ID starting above sequence 1 or with a
+clear also signals a gap. These checks use the alarm fields alone, so a
+changed uptime or transport request ID cannot turn a retry into an update.
+
+| Code | Condition | Unit per raw count | Example raise | Limit | Clear |
+| --- | --- | --- | --- | --- | --- |
+| 1001 | High RMS voltage on `input-A` | 0.1 V | 2535 (253.5 V) | 2500 (250.0 V) | 2470 (247.0 V) |
+| 1002 | High RMS current on `input-B` | 0.01 A | 1040 (10.40 A) | 1000 (10.00 A) | 955 (9.55 A) |
+
+A valid `meterAlarm` with another positive code still identifies a
+condition. Display its raw values without inferring units. An unknown
+notification OID goes to History only.
 
 ## Delivery and retry
+
+Prefer Informs for critical raises, their updates and all clears. Use
+Traps for advisories where a missed event is tolerable. A lost clear can
+leave a stale active alarm. Plan periodic reconciliation for real devices.
 
 A Trap has no response. Local send success cannot confirm receipt. An
 Inform expects a matching Response-PDU with the same request ID and echoed
 bindings for success. Respond on the receiving socket to the original peer
 and port. Reserve delivery capacity before sending a normal response.
-Filtered or overloaded traffic receives no normal ACK. An oversized reply
-may produce `tooBig` or a silent drop. Record local response send failures.
+Filtered inputs and full delivery queues receive no normal ACK. An
+oversized reply may produce `tooBig` or a silent drop. Record local response send failures.
 
 A normal ACK confirms protocol acceptance. It gives no guarantee of
 durable storage, a valid alarm lifecycle transition, or operator action.
@@ -113,6 +130,40 @@ share a receiver. Preserve the occurrence ID, sequence, timestamp and
 payload on retries. Stop after a valid response or the retry budget.
 Report persistent errors and review configuration before retrying a
 rejected security profile or oversized payload.
+
+## Studio behavior and limits
+
+[Run the loopback demo](../README.md#receive-snmp-alarms) with the
+listener ready before starting the simulator. It sends six Informs and
+two Traps. The scripted warning and unknown OID are Traps. The voltage
+raise, update, repeated update, older raise and both clears are Informs.
+Each run uses fresh occurrence IDs and a disposable simulator engine.
+The demo waits one second per request and allows two retries with a
+fixed 250 ms delay. Ordinary meter reads remain available on port 1161.
+
+**Acknowledge** marks a single active occurrence reviewed in Studio.
+It sends no packet, changes no meter value and leaves the condition active.
+The mark survives updates and is visible in the occurrence's history,
+including the clear. Stopping the listener preserves the session view.
+Starting another source successfully replaces that view. Closing the
+application loses alarm data and local acknowledgments.
+
+- The listener reserves at most 64 queued notifications, with at most
+  256 application bindings plus the two prefix bindings each. Local drops
+  exclude packets lost before reaching the socket. SNMPv3 sender-engine
+  discovery for authenticated Traps is bounded to eight engine entries.
+- Studio tracks up to 256 active occurrences and remembers 1,000 recently
+  closed IDs. History retains up to 1,000 records within a 16 MiB estimated
+  memory budget. History eviction leaves active occurrences intact. After
+  a closed ID expires, a late raise may appear new. An active-limit failure
+  can follow a successful Inform reply because alarm tracking follows queue
+  admission. Treat gaps, overloads, drops and forgotten IDs as reasons to
+  verify the meter's current state.
+- The SNMPv3 listener locks `snmp-listener.engine` in the app configuration
+  directory. It stores only a generated engine ID, boots counter and
+  checksum. A locked or damaged file prevents startup. Stop competing
+  listeners and investigate storage errors before restarting. Never roll
+  back the boots counter or share a copy between active collectors.
 
 ## Interoperability checks
 

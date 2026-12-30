@@ -36,8 +36,12 @@ fn config(level: Option<SecurityLevel>) -> Config {
 }
 
 fn launch(cfg: &Config, dir: &Path) -> Listener {
+    launch_at(cfg, dir, LOCAL)
+}
+
+fn launch_at(cfg: &Config, dir: &Path, local: IpAddr) -> Listener {
     let mut listener = Listener::default();
-    listener.start(cfg.clone(), LOCAL, false, dir).unwrap();
+    listener.start(cfg.clone(), local, false, dir).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     while !listener.ready && listener.active() {
         listener.update(|_| panic!("unexpected event before ready"));
@@ -177,22 +181,24 @@ async fn full_queue_withholds_inform_response_and_drains_on_stop() {
 #[tokio::test]
 async fn mismatched_peer_community_or_usm_never_acknowledged() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cfg = config(None);
-    for mismatch in [
-        "peer",
-        "community",
-        "username",
-        "context",
-        "level",
-        "password",
+    let secure = Some(SecurityLevel::AuthPriv);
+    for (level, mismatch) in [
+        (None, "peer"),
+        (None, "community"),
+        (None, "v3"),
+        (secure, "v2c"),
+        (secure, "username"),
+        (secure, "context"),
+        (secure, "level"),
+        (secure, "password"),
     ] {
+        let mut cfg = config(level);
         let mut client_cfg = cfg.clone();
         match mismatch {
             "peer" => cfg.host = "192.0.2.1".into(),
-            "community" => {
-                cfg.host = LOCAL.to_string();
-                client_cfg.community = "other".into();
-            }
+            "community" => client_cfg.community = "other".into(),
+            "v2c" => client_cfg.version = Version::V2c,
+            "v3" => client_cfg.version = Version::V3,
             "username" => client_cfg.username = "different".into(),
             "context" => client_cfg.context = "elsewhere".into(),
             "level" => client_cfg.level = SecurityLevel::AuthNoPriv,
@@ -212,9 +218,6 @@ async fn mismatched_peer_community_or_usm_never_acknowledged() {
         listener.stop();
         listener.update(|_| panic!("accepted mismatched {mismatch}"));
         assert!(listener.rejected >= 1, "{mismatch}");
-        if mismatch == "community" {
-            cfg = config(Some(SecurityLevel::AuthPriv));
-        }
     }
 }
 
@@ -310,4 +313,114 @@ async fn malformed_and_missing_prefix_rejected_while_valid_traps_survive() {
     listener.stop();
     assert_eq!(listener.rejected, 2);
     listener.update(|event| assert_eq!(event.reply, Reply::Sent));
+}
+
+#[tokio::test]
+async fn ipv6_loopback_inform() {
+    use std::net::Ipv6Addr;
+    let local = Ipv6Addr::LOCALHOST;
+    let socket = match UdpSocket::bind((local, 0)) {
+        Ok(socket) => socket,
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
+            ) || matches!(e.raw_os_error(), Some(97 | 47 | 10047)) =>
+        {
+            return;
+        } // IPv6 disabled
+        Err(e) => panic!("IPv6 bind failed: {e}"),
+    };
+    let addr = socket.local_addr().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        host: local.to_string(),
+        port: addr.port(),
+        ..Config::default()
+    };
+    drop(socket);
+    let mut listener = launch_at(&cfg, dir.path(), local.into());
+    assert!(listener.ready);
+    let client = Client::builder(addr.to_string(), Auth::v2c(cfg.community))
+        .retry(Retry::fixed(0, Duration::ZERO).unwrap())
+        .connect()
+        .await
+        .unwrap();
+    client
+        .send_inform(&oids::cold_start(), 1, vec![])
+        .await
+        .unwrap();
+    listener.stop();
+    let mut received = None;
+    listener.update(|event| received = Some(event));
+    let event = received.unwrap();
+    assert_eq!(event.source.ip(), local);
+    assert_eq!(event.reply, Reply::Sent);
+}
+
+#[test]
+fn oversized_inform_sends_too_big_and_reports_disposition() {
+    use async_snmp::{
+        MessageSize, NotificationPdu,
+        message::{MsgFlags, MsgGlobalData, ScopedPdu, V3Message},
+        v3::UsmSecurityParams,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(Some(SecurityLevel::NoAuthNoPriv));
+    launch(&cfg, dir.path()).stop();
+    let id = fs::read(dir.path().join("snmp-listener.engine")).unwrap()[..17].to_vec();
+    let mut listener = launch(&cfg, dir.path());
+    assert!(listener.ready);
+    let pdu = NotificationPdu::inform(
+        async_snmp::Version::V3,
+        31,
+        2,
+        &oids::cold_start(),
+        vec![VarBind::new(
+            oid!(1, 3, 6, 1, 4, 1, 32473, 1, 3, 8, 0),
+            Value::OctetString(vec![b'x'; 512].into()),
+        )],
+    )
+    .unwrap();
+    let header = MsgGlobalData::new(
+        3,
+        MessageSize::new(484).unwrap(),
+        MsgFlags::new(cfg.level, true),
+    )
+    .unwrap();
+    let usm = UsmSecurityParams::new(id.clone(), 0, 0, cfg.username).unwrap();
+    let request = V3Message::new(
+        header,
+        usm.encode().unwrap(),
+        ScopedPdu::new(id, cfg.context, pdu.into_raw()),
+    )
+    .unwrap()
+    .encode()
+    .unwrap();
+    let socket = UdpSocket::bind((LOCAL, 0)).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .unwrap();
+    socket.connect((LOCAL, cfg.port)).unwrap();
+    socket.send(&request).unwrap();
+    let mut buffer = [0; 1024];
+    let len = socket.recv(&mut buffer).unwrap();
+    assert!(len <= 484);
+    let reply = V3Message::decode(
+        buffer[..len].to_vec().into(),
+        async_snmp::DecodeConfig::DEFAULT,
+    )
+    .unwrap()
+    .value;
+    let pdu = reply.pdu().unwrap();
+    assert_eq!(pdu.request_id(), 31);
+    assert!(pdu.varbinds().is_empty());
+    assert_eq!(
+        pdu.error_fields(),
+        Some((async_snmp::ErrorStatus::TooBig.as_i32(), 0))
+    );
+    listener.stop();
+    listener.update(|_| panic!("oversized Inform was delivered"));
+    assert_eq!(listener.rejected, 1);
+    assert_eq!(listener.last_oversize, Some(Reply::TooBig));
 }
