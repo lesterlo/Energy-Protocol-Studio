@@ -11,6 +11,7 @@ pub(super) enum Protocol {
     EthernetIp,
     Mqtt,
     Profinet,
+    Snmp,
 }
 
 #[derive(PartialEq)]
@@ -138,6 +139,12 @@ impl Workbench {
                         "PROFINET",
                         self.profinet.active(),
                         Destination::Workspace(Protocol::Profinet),
+                    ),
+                    (
+                        icon::PULSE,
+                        "SNMP",
+                        self.snmp.active(),
+                        Destination::Workspace(Protocol::Snmp),
                     ),
                     (icon::INFO, "About", false, Destination::About),
                 ]

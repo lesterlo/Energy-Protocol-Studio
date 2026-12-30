@@ -53,6 +53,7 @@ fn about_is_available_in_each_workspace_without_changing_selection() {
         (Protocol::Mqtt, true, vec2(960., 620.)),
         (Protocol::EthernetIp, false, vec2(960., 620.)),
         (Protocol::Profinet, true, vec2(960., 620.)),
+        (Protocol::Snmp, false, vec2(960., 620.)),
     ] {
         app.rail.selected = protocol;
         app.colors = Palette::new(dark);
@@ -86,6 +87,8 @@ fn about_is_available_in_each_workspace_without_changing_selection() {
         assert!(screen.contains_rect(text_rect(&output, "Energy Protocol Studio")));
         assert!(screen.contains_rect(text_rect(&output, BUILD_VERSION)));
         assert!(screen.contains_rect(text_rect(&output, "EtherNet/IP")));
+        assert!(screen.contains_rect(text_rect(&output, "v2c and v3  ·  Read only")));
+        assert!(screen.contains_rect(text_rect(&output, "Close")));
         let copy = text_rect(&output, "Copy version");
         assert!(screen.contains_rect(copy));
         let copied = run(&mut app, click(copy.center()));

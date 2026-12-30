@@ -13,6 +13,7 @@ mod panels;
 mod profinet;
 mod reports;
 mod scl;
+mod snmp;
 mod theme;
 
 use egui::{CentralPanel, Frame, Panel, Ui};
@@ -93,6 +94,7 @@ pub struct Workbench {
     ethernetip: ethernetip::View,
     mqtt: mqtt::View,
     profinet: profinet::View,
+    snmp: snmp::View,
     modbus: modbus::View,
     workspace: Workspace,
     scl: scl::View,
@@ -129,6 +131,7 @@ impl Workbench {
             ethernetip: Default::default(),
             mqtt: Default::default(),
             profinet: Default::default(),
+            snmp: Default::default(),
             modbus: Default::default(),
             workspace: Workspace::Mms,
             scl: scl::View::default(),
@@ -254,6 +257,7 @@ impl eframe::App for Workbench {
         self.ethernetip.session.tick();
         self.mqtt.refresh();
         self.profinet.refresh();
+        self.snmp.refresh();
         self.refresh_scl();
         self.reports = self.session.reports();
         ctx.request_repaint_after(Duration::from_millis(
@@ -261,6 +265,7 @@ impl eframe::App for Workbench {
                 || self.goose.pending.is_some()
                 || self.mqtt.active()
                 || self.profinet.active()
+                || self.snmp.updating()
                 || self.modbus.updating()
                 || self.bacnet.updating()
                 || self.ethernetip.updating()
@@ -275,6 +280,7 @@ impl eframe::App for Workbench {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.protocol_rail(ui);
         match self.rail.selected {
+            navigation::Protocol::Snmp => self.snmp.panels(ui, self.colors),
             navigation::Protocol::Profinet => self.profinet.panels(ui, self.colors),
             navigation::Protocol::Mqtt => self.mqtt.panels(ui, self.colors),
             navigation::Protocol::EthernetIp => self.ethernetip.panels(ui, self.colors),

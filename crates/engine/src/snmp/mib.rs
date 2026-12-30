@@ -23,6 +23,16 @@ pub struct Details<'a> {
     pub units: &'a str,
     pub hint: &'a str,
     pub access: Access,
+    pub choices: Vec<(&'a str, i64)>,
+}
+
+impl Details<'_> {
+    pub fn readable(&self) -> bool {
+        matches!(
+            self.access,
+            Access::ReadOnly | Access::ReadWrite | Access::ReadCreate
+        )
+    }
 }
 
 #[derive(Default)]
@@ -141,6 +151,11 @@ impl Catalog {
             units: object.units(),
             hint: object.effective_display_hint(),
             access: object.access(),
+            choices: object
+                .effective_enums()
+                .iter()
+                .map(|n| (n.label.as_str(), n.value))
+                .collect(),
         })
     }
 
@@ -245,6 +260,7 @@ END"#;
         assert_eq!(details.syntax, "Gauge32");
         assert_eq!(details.hint, "d-1");
         assert_eq!(details.access, Access::ReadOnly);
+        assert!(details.readable());
         assert!(details.description.contains("RMS voltage"));
         for invalid in [
             "meterVoltage.",
@@ -270,6 +286,11 @@ END"#;
         assert!(error.contains("EXAMPLE-METER-MIB"), "{error}");
         let catalog = Catalog::from_files(&[state, meter]).unwrap();
         let oid = catalog.resolve("meterState.0").unwrap();
+        let state = catalog.resolve("meterState").unwrap();
+        assert_eq!(
+            catalog.details(&state).unwrap().choices,
+            [("idle", 0), ("active", 1)]
+        );
         assert_eq!(catalog.display(&oid, &Value::Integer(1)), "active(1)");
     }
 
