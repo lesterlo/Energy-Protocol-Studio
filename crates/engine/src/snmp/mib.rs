@@ -26,6 +26,12 @@ pub struct Details<'a> {
     pub choices: Vec<(&'a str, i64)>,
 }
 
+pub struct NotificationDetails<'a> {
+    pub description: &'a str,
+    /// Names from the OBJECTS clause, in wire order.
+    pub objects: Vec<&'a str>,
+}
+
 impl Details<'_> {
     pub fn readable(&self) -> bool {
         matches!(
@@ -137,6 +143,19 @@ impl Catalog {
 
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// A notification OID identifies a definition directly, without an instance suffix.
+    pub fn notification(&self, oid: &Oid) -> Option<NotificationDetails<'_>> {
+        let notification = self
+            .mib
+            .as_ref()?
+            .exact_node_by_oid(&oid.to_mib_oid())?
+            .notification()?;
+        Some(NotificationDetails {
+            description: notification.description(),
+            objects: notification.objects().map(|object| object.name()).collect(),
+        })
     }
 
     pub fn details(&self, oid: &Oid) -> Option<Details<'_>> {
@@ -271,6 +290,54 @@ END"#;
         ] {
             assert!(catalog.resolve(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn meter_alarm_is_a_notification_with_ordered_notify_only_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("example.mib");
+        fs::write(&file, METER).unwrap();
+        let catalog = Catalog::from_files(&[file]).unwrap();
+        let alarm = catalog.resolve("EXAMPLE-METER-MIB::meterAlarm").unwrap();
+        assert_eq!(alarm.to_string(), "1.3.6.1.4.1.32473.1.0.1");
+        assert!(catalog.details(&alarm).is_none());
+        assert!(catalog.notification(&alarm.child(0)).is_none());
+        assert!(
+            catalog
+                .entries()
+                .iter()
+                .any(|e| e.oid == alarm && e.kind == Kind::Notification)
+        );
+        let notification = catalog.notification(&alarm).unwrap();
+        assert!(notification.description.contains("terminal clear"));
+        let names = [
+            "alarmCode",
+            "alarmOccurrenceId",
+            "alarmResource",
+            "alarmSeverity",
+            "alarmState",
+            "alarmSequence",
+            "alarmTimestamp",
+            "alarmMessage",
+            "alarmMeasurement",
+            "alarmThreshold",
+        ];
+        assert_eq!(notification.objects, names[..8]);
+        for (i, name) in names.iter().enumerate() {
+            let base = catalog.resolve(name).unwrap();
+            assert_eq!(base.to_string(), format!("1.3.6.1.4.1.32473.1.3.{}", i + 1));
+            assert!(catalog.notification(&base).is_none());
+            let details = catalog.details(&base).unwrap();
+            assert_eq!(details.access, Access::AccessibleForNotify);
+            assert!(!details.readable());
+        }
+        let severity = catalog.resolve("alarmSeverity.0").unwrap();
+        assert_eq!(
+            catalog.display(&severity, &Value::Integer(5)),
+            "information(5)"
+        );
+        let state = catalog.resolve("alarmState.0").unwrap();
+        assert_eq!(catalog.display(&state, &Value::Integer(2)), "cleared(2)");
     }
 
     #[test]

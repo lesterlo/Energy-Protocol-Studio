@@ -1,0 +1,129 @@
+# Synthetic meter alarm profile
+
+Energy Protocol Studio by Lester Lo uses [EXAMPLE-METER-MIB](EXAMPLE-METER-MIB.mib)
+to illustrate a read-only meter that originates alarms. This profile is for
+interoperability tests. RFC 5612 reserves enterprise number 32473 for
+documentation. A deployed product needs its own assigned namespace.
+
+## Transport and security
+
+The meter sends an SNMPv2-Trap-PDU or InformRequest-PDU over SNMPv2c or
+SNMPv3 USM on UDP. The receiver normally listens on port 162. For a local
+test, use `127.0.0.1:1162`. The meter answers ordinary reads on a separate
+port (161, or 1161 in the simulator). Its notification source port may vary.
+Bind a concrete receiver address, allow one sender IP, and check the source
+before SNMP processing. Match the configured version and reject SNMPv1.
+
+- On a trusted test network, match the SNMPv2c community exactly. Community
+  strings travel in cleartext and provide no integrity protection.
+- Prefer SNMPv3 `authPriv` with SHA-256 and AES-128. Match the configured
+  username, security level and context name exactly, including case and an
+  empty context. `authNoPriv` authenticates cleartext. `noAuthNoPriv` leaves
+  identity and payload unverified. Source IP filtering alone cannot
+  authenticate the meter.
+- For a Trap, the meter is authoritative. Localize keys to its engine ID.
+  Where the ID is unknown, allow bounded sender-engine discovery only for
+  the permitted source and user. For an Inform, the receiver is authoritative.
+  Localize its keys to its own engine ID and support USM discovery and time
+  synchronization. The scoped context still describes the originating data.
+- Preserve each authoritative engine ID and boots counter across restarts.
+  Increment and durably store boots before use. Prevent concurrent writers
+  and stop on corrupt state. Keep credentials out of engine state and logs.
+
+## Wire format
+
+Use the ordered prefix from RFC 3416 sections 4.2.6 and 4.2.7.
+
+1. `sysUpTime.0` (`1.3.6.1.2.1.1.3.0`) is a TimeTicks value in hundredths
+   of a second since initialization of the meter's management subsystem.
+2. `snmpTrapOID.0` (`1.3.6.1.6.3.1.1.4.1.0`) is an OBJECT IDENTIFIER with
+   value `EXAMPLE-METER-MIB::meterAlarm` (`1.3.6.1.4.1.32473.1.0.1`).
+   The notification value has no additional instance suffix.
+
+Append the eight required scalar instances in the order below. Each
+suffix extends `1.3.6.1.4.1.32473.1.3`. Send each field once. The last two
+fields are optional and follow the required fields in ascending order.
+All ten fields have MAX-ACCESS `accessible-for-notify`. Only the original
+measurement scalars are readable.
+
+| Suffix | Object | SMIv2 type | Meaning and constraints |
+| --- | --- | --- | --- |
+| .1.0 | alarmCode | Integer32 | Stable condition code, 1 through 2147483647 |
+| .2.0 | alarmOccurrenceId | DisplayString | 1–64 bytes, unique per meter across restarts |
+| .3.0 | alarmResource | DisplayString | 1–64 bytes, stable affected resource |
+| .4.0 | alarmSeverity | INTEGER | critical(1), major(2), minor(3), warning(4), information(5) |
+| .5.0 | alarmState | INTEGER | raised(1), cleared(2) |
+| .6.0 | alarmSequence | Unsigned32 | 1 through 4294967295, encoded with the Gauge32 application tag |
+| .7.0 | alarmTimestamp | DateAndTime | 11 octets, event time in UTC, precision of 0.1 s |
+| .8.0 | alarmMessage | DisplayString | 0–255 bytes, human-readable explanation |
+| .9.0 | alarmMeasurement | Integer32 | Optional observed value scaled by code |
+| .10.0 | alarmThreshold | Integer32 | Optional limit with the same units and scale |
+
+Encode DisplayString as OCTET STRING using only printable ASCII bytes
+`0x20` through `0x7e`. Preserve case and spaces. Encode DateAndTime as a
+binary OCTET STRING per RFC 2579 with a two-byte big-endian year, month,
+day, hour, minute, second, decisecond, then `2b 00 00` for +00:00.
+For example, `07 ea 0c 1e 0e 00 00 00 2b 00 00` represents
+`2026-12-30T14:00:00.0Z`. Record receiver arrival time separately.
+
+## Occurrence lifecycle
+
+Scope an occurrence ID to the originating meter. A single-peer collector
+can use the source IP and occurrence ID. Keep code and resource constant
+within an occurrence. Never use the UDP source port, SNMP request ID, USM
+engine clock, timestamp or message as an occurrence identifier.
+
+1. Send a complete `raised` snapshot with a fresh ID and sequence 1.
+2. Repeat `raised` with a higher sequence for a change, such as a new
+   severity or reading. Preserve the ID and sequence across meter restarts.
+3. End the occurrence with a higher-sequence `cleared` snapshot that
+   repeats its last severity. Clearing is terminal. Use a new ID for a
+   recurrence. Never wrap a sequence within one occurrence.
+
+Compare sequence numbers within the same occurrence. Accept gaps so a
+lost UDP packet does not block later updates. An identical revision is a
+duplicate. A different payload at the same sequence is a conflict. Ignore
+older revisions for current state. A clear received first still closes
+that ID. Retain closed IDs long enough to cover the retry and reordering
+window. Never reopen a known closed ID on a late raise. Keep conflicting,
+unknown or malformed events out of the active alarm set.
+
+For example, synthetic code `1001` means high RMS voltage in tenths of
+a volt. Resource `input-A` could report `2535` (253.5 V) against `2500`
+(250.0 V). A later clear can carry `2470` (247.0 V). Display unknown
+codes with their raw numbers until a code dictionary defines their units.
+
+## Delivery and retry
+
+A Trap has no response. Local send success cannot confirm receipt. An
+Inform expects a matching Response-PDU with the same request ID and echoed
+bindings for success. Respond on the receiving socket to the original peer
+and port. Reserve delivery capacity before sending a normal response.
+Filtered or overloaded traffic receives no normal ACK. An oversized reply
+may produce `tooBig` or a silent drop. Record local response send failures.
+
+A normal ACK confirms protocol acceptance. It gives no guarantee of
+durable storage, a valid alarm lifecycle transition, or operator action.
+Handle retransmitted valid Informs individually at the protocol layer and
+deduplicate their alarm revisions at the application layer.
+
+For a bounded test policy, wait one second for the first response, then
+retry twice with two- and four-second waits. Add jitter when many meters
+share a receiver. Preserve the occurrence ID, sequence, timestamp and
+payload on retries. Stop after a valid response or the retry budget.
+Report persistent errors and review configuration before retrying a
+rejected security profile or oversized payload.
+
+## Interoperability checks
+
+- Load the example MIB and resolve `meterAlarm`. Verify its eight OBJECTS
+  entries in order and confirm the notification fields cannot be polled.
+- On loopback, send one Trap and one Inform for each configured version.
+  Confirm only the Inform receives a Response. Repeat a revision and
+  deliver updates out of order, including a clear before a raise.
+- Exercise wrong-peer, wrong-community, username, level and context
+  mismatches. Check queue saturation, oversized replies, restarts and
+  lock contention. Verify ordinary reads continue independently.
+- Before deployment, review enterprise ownership, code definitions, units,
+  severity mapping, occurrence ID durability, clock accuracy, retention,
+  retry budgets, access controls and the handling of sensitive alarm text.
