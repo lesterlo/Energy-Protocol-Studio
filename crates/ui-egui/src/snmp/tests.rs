@@ -445,3 +445,87 @@ fn background_listener_consent_and_rebind_keep_sessions_independent() {
     assert!(view.receiver.view.alarms.history().is_empty());
     assert_eq!(view.unacknowledged(), 0);
 }
+
+#[test]
+fn listener_uses_loaded_mib_for_quality_alarms_and_history_only_tests() {
+    use std::net::UdpSocket;
+    let mut view = View::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/src/snmp/alarms/quality.mib");
+    load(&mut view, path);
+    assert_eq!(view.browser.error, None);
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let address = UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    view.receiver.settings.config.version = Version::V2c;
+    view.receiver.settings.port = address.port().to_string();
+    view.receiver.bind = "127.0.0.1".into();
+    view.receiver.start(dir.path()).unwrap();
+    let wait = |view: &mut View, received: u64| {
+        let start = Instant::now();
+        while !view.receiver.service.ready || view.receiver.view.alarms.counters.received < received
+        {
+            view.refresh();
+            assert!(start.elapsed() < Duration::from_secs(4), "Listener timeout");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    wait(&mut view, 0);
+    let ctx = Context::default();
+    let show = |view: &mut View| {
+        let mut output = ctx.run_ui(RawInput::default(), |ui| {
+            view.receiver
+                .panel(ui, Palette::new(false), &view.browser.catalog)
+        });
+        output.textures_delta.clear();
+        output
+    };
+    // Synthetic labTest Trap with labRevision.0.
+    let test = b"\x30\x58\x02\x01\x01\x04\x06public\xa7\x4b\x02\x01\x01\x02\x01\x00\x02\x01\x00\x30\x40\
+        \x30\x0d\x06\x08\x2b\x06\x01\x02\x01\x01\x03\x00\x43\x01\x01\
+        \x30\x19\x06\x0a\x2b\x06\x01\x06\x03\x01\x01\x04\x01\x00\x06\x0b\x2b\x06\x01\x04\x01\x81\xfd\x59\x2a\x00\x17\
+        \x30\x14\x06\x0c\x2b\x06\x01\x04\x01\x81\xfd\x59\x2a\x05\x15\x00\x04\x04f0ab";
+    sender.send_to(test, address).unwrap();
+    wait(&mut view, 1);
+    assert_eq!(view.unacknowledged(), 0);
+    view.receiver.view.history = true;
+    show(&mut view);
+    find(&show(&mut view), "Test notification. No alarm raised.");
+
+    // labQualityChange Trap with labState.0 = unavailable(7).
+    let quality = |ticks, state| {
+        let start = b"\x30\x6b\x02\x01\x01\x04\x06public\xa7\x5e\x02\x01\x02\x02\x01\x00\x02\x01\x00\x30\x53\
+        \x30\x0d\x06\x08\x2b\x06\x01\x02\x01\x01\x03\x00\x43\x01";
+        let fields = b"\x30\x19\x06\x0a\x2b\x06\x01\x06\x03\x01\x01\x04\x01\x00\x06\x0b\x2b\x06\x01\x04\x01\x81\xfd\x59\x2a\x00\x11\
+        \x30\x14\x06\x0c\x2b\x06\x01\x04\x01\x81\xfd\x59\x2a\x05\x15\x00\x04\x04f0ab\
+        \x30\x11\x06\x0c\x2b\x06\x01\x04\x01\x81\xfd\x59\x2a\x05\x21\x00\x02\x01";
+        [start.as_slice(), &[ticks], fields, &[state]].concat()
+    };
+    sender.send_to(&quality(20, 7), address).unwrap();
+    wait(&mut view, 2);
+    assert_eq!(view.unacknowledged(), 1);
+    view.receiver.view.history = false;
+    show(&mut view);
+    let raised = show(&mut view);
+    find(&raised, "Data unavailable");
+    find(
+        &raised,
+        "Local occurrence   2    ·    Agent uptime   20 (1/100 s)",
+    );
+    find(&raised, "Acknowledge");
+    // Advance uptime and report fresh(9).
+    sender.send_to(&quality(21, 9), address).unwrap();
+    wait(&mut view, 3);
+    assert!(view.receiver.view.alarms.active().is_empty());
+    view.receiver.view.history = true;
+    view.receiver.view.record_id = None;
+    show(&mut view);
+    find(
+        &show(&mut view),
+        "Cleared    /    Data quality    /    Data fresh",
+    );
+    view.receiver.service.stop();
+}

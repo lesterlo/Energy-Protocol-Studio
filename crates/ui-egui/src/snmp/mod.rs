@@ -45,7 +45,7 @@ impl View {
         // can replace session.error without changing the manual sequence.
         let pending = self.session.elapsed.is_none();
         self.session.update();
-        self.receiver.update();
+        self.receiver.update(&self.browser.catalog);
         if pending && self.session.elapsed.is_some() {
             self.request.completed(&self.session);
         }
@@ -160,8 +160,14 @@ impl View {
                         .id_salt("SNMP connection")
                         .show(ui, |ui| {
                             if self.listener_form {
-                                self.receiver
-                                    .form(ui, c, dir, &self.session, &self.connection);
+                                self.receiver.form(
+                                    ui,
+                                    c,
+                                    dir,
+                                    &self.session,
+                                    &self.connection,
+                                    &self.browser.catalog,
+                                );
                             } else {
                                 self.connection(ui, c);
                             }

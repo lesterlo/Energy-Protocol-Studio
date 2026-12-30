@@ -1,6 +1,6 @@
 //! Offline MIB catalog for the read-only SNMP manager.
 
-use super::{Oid, Value, parse_oid};
+use super::{Oid, Value, VarBind, parse_oid};
 pub use async_snmp::mib_support::Kind;
 use async_snmp::mib_support::{self, Access, Loader, Mib, source};
 use std::{collections::BTreeMap, fs::File, io::Read, path::PathBuf};
@@ -30,6 +30,31 @@ pub struct NotificationDetails<'a> {
     pub description: &'a str,
     /// Names from the OBJECTS clause, in wire order.
     pub objects: Vec<&'a str>,
+}
+
+pub(super) enum Event {
+    Unknown,
+    Notification,
+    Test,
+    Started(Oid),
+    Quality { metadata: Oid, fresh: bool },
+}
+
+// Match individual words in SMI descriptors, including lowerCamelCase.
+fn word(name: &str, term: &str) -> bool {
+    name.as_bytes()
+        .windows(term.len())
+        .enumerate()
+        .any(|(i, part)| {
+            let boundary = |j: usize| {
+                name.as_bytes()
+                    .get(j)
+                    .is_none_or(|b| !b.is_ascii_lowercase())
+            };
+            part.eq_ignore_ascii_case(term.as_bytes())
+                && (i == 0 || boundary(i) || name.as_bytes()[i - 1] == b'-')
+                && boundary(i + term.len())
+        })
 }
 
 impl Details<'_> {
@@ -155,6 +180,110 @@ impl Catalog {
         Some(NotificationDetails {
             description: notification.description(),
             objects: notification.objects().map(|object| object.name()).collect(),
+        })
+    }
+
+    /// Only project a known notification onto a condition when both the
+    /// declared OBJECTS and the received scalar instances agree.
+    pub(super) fn event(&self, oid: &Oid, fields: &[VarBind]) -> Result<Event, &'static str> {
+        let Some(def) = self
+            .mib
+            .as_ref()
+            .and_then(|mib| mib.exact_node_by_oid(&oid.to_mib_oid()))
+            .and_then(|node| node.notification())
+        else {
+            return Ok(Event::Unknown);
+        };
+        let mut objects = def.objects();
+        let Some(meta) = objects.next() else {
+            return Ok(Event::Notification);
+        };
+        let state = objects.next();
+        let name = def.name();
+        let test = state.is_none() && word(name, "test");
+        let started = state.is_none() && word(name, "agent") && word(name, "started");
+        let quality = state.is_some()
+            && word(name, "quality")
+            && (word(name, "changed") || word(name, "change"));
+        if !(test || started || quality)
+            || objects.next().is_some()
+            || meta.kind() != Kind::Scalar
+            || meta.access() != Access::AccessibleForNotify
+            || !word(meta.name(), "revision")
+            || meta
+                .ty()
+                .is_none_or(|t| t.effective_base().to_string() != "OCTET STRING")
+        {
+            return Ok(Event::Notification);
+        }
+        let metadata = Oid::from(meta.node().ok_or("Unresolved revision")?.oid()).child(0);
+        let Some((revision, rest)) = fields.split_first() else {
+            return Err("Missing revision");
+        };
+        let Value::OctetString(bytes) = &revision.value else {
+            return Err("Expected an octet string revision");
+        };
+        let len = bytes.len() as u64;
+        if revision.oid != metadata
+            || bytes.is_empty()
+            || !bytes.iter().all(u8::is_ascii_hexdigit)
+            || (meta.effective_sizes_constrained()
+                && !meta.effective_sizes().iter().any(|r| {
+                    r.min.as_u64().is_some_and(|min| min <= len)
+                        && r.max.as_u64().is_some_and(|max| max >= len)
+                }))
+        {
+            return Err("Invalid revision instance or value");
+        }
+        let Some(state) = state else {
+            if !rest.is_empty() {
+                return Err("Unexpected notification fields");
+            }
+            return Ok(if test {
+                Event::Test
+            } else {
+                Event::Started(metadata)
+            });
+        };
+        let choices = state.effective_enums();
+        let label = |key: &str| {
+            choices
+                .iter()
+                .find(|e| e.label.eq_ignore_ascii_case(key))
+                .map(|e| e.value)
+        };
+        let (Some(raised), Some(cleared)) = (label("unavailable"), label("fresh")) else {
+            return Ok(Event::Notification);
+        };
+        if choices.len() != 2
+            || raised == cleared
+            || !word(state.name(), "state")
+            || state.kind() != Kind::Scalar
+            || state.access() != Access::AccessibleForNotify
+            || state
+                .ty()
+                .is_none_or(|t| t.effective_base().to_string() != "Integer32")
+        {
+            return Ok(Event::Notification);
+        }
+        let [
+            VarBind {
+                oid,
+                value: Value::Integer(value),
+                ..
+            },
+        ] = rest
+        else {
+            return Err("Expected a single quality state integer");
+        };
+        if *oid != Oid::from(state.node().ok_or("Unresolved quality state")?.oid()).child(0)
+            || ![raised, cleared].contains(&i64::from(*value))
+        {
+            return Err("Invalid quality state instance or value");
+        }
+        Ok(Event::Quality {
+            metadata,
+            fresh: i64::from(*value) == cleared,
         })
     }
 

@@ -1,5 +1,5 @@
 //! Scalar instances from the synthetic EXAMPLE-METER-MIB alarm profile.
-use super::super::{Value, VarBind};
+use super::super::{Oid, Value, VarBind};
 use time::{Date, Month};
 
 pub(super) const METER_ALARM: &[u32] = &[1, 3, 6, 1, 4, 1, 32473, 1, 0, 1];
@@ -35,13 +35,18 @@ impl Severity {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Revision {
+    Sequence { code: i32, sequence: u32 },
+    Uptime { oid: Oid, ticks: u32, metadata: Oid },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Snapshot {
-    pub code: i32,
+    pub revision: Revision,
     pub id: String,
     pub resource: String,
     pub severity: Severity,
     pub cleared: bool,
-    pub sequence: u32,
     pub timestamp: String,
     pub message: String,
     pub measurement: Option<i32>,
@@ -146,12 +151,11 @@ pub(super) fn decode(fields: &[VarBind]) -> Result<Snapshot, Invalid> {
         _ => return Err("Invalid alarm state"),
     };
     Ok(Snapshot {
-        code,
+        revision: Revision::Sequence { code, sequence },
         id: display_string(&id.value, 1..=64)?,
         resource: display_string(&resource.value, 1..=64)?,
         severity,
         cleared,
-        sequence,
         timestamp: timestamp(&time.value).ok_or("Expected a UTC alarm timestamp")?,
         message: display_string(&message.value, 0..=255)?,
         measurement,

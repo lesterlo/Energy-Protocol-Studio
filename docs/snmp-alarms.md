@@ -106,6 +106,45 @@ A valid `meterAlarm` with another positive code still identifies a
 condition. Display its raw values without inferring units. An unknown
 notification OID goes to History only.
 
+## Recognizing notifications from a loaded MIB
+
+Load the sender's MIB before receiving notifications. Studio uses the
+definition at the exact notification OID when each message arrives. Loading
+a different MIB does not replay History. A known notification with no
+supported lifecycle appears as **Notification**. A missing definition
+appears as **Unknown**. The built-in synthetic profile above works without
+a loaded MIB.
+
+The [fictional weather station](../crates/engine/src/snmp/alarms/quality.mib)
+illustrates the separate data quality convention. The revision field is
+a notify-only scalar octet string of hexadecimal digits. Studio checks
+its declared size and requires scalar instances in the declared order.
+It recognizes individual words in the MIB descriptors.
+
+| Example notification | Required fields | Effect |
+|---|---|---|
+| `labTest` | Revision | **Test** in History, no active alarm |
+| `labAgentStarted` | Revision | **Notification** in History, reset uptime comparison for the same sender and revision object |
+| `labQualityChange` | Revision, state | Track a warning for this sender IP and notification OID |
+
+The quality descriptor must contain both “quality” and “change” or
+“changed”. The second field must be a notify-only state scalar with exactly
+two INTEGER labels. Studio reads their numbers from the MIB. An
+`unavailable` state raises a warning, and `fresh` clears it. A new raise
+after a clear starts a new local occurrence awaiting acknowledgment.
+Other enumerations do not create warnings. A malformed instance of the
+supported profile remains in History and cannot change the active set.
+
+Quality events use the receiver's timestamp and a local occurrence
+number. Studio orders them by the agent's `sysUpTime.0` in hundredths of
+a second, allowing for counter wrap. A repeated state advances the last
+seen uptime and preserves acknowledgment. Older states and conflicting
+states at the same tick stay in History. A matching agent start allows
+the next sample to establish a new uptime without clearing any warning
+or acknowledgment. A lost or delayed start, or a gap of half the counter
+range (about 249 days), can make ordering ambiguous. Verify the current
+state directly in those cases.
+
 ## Delivery and retry
 
 Prefer Informs for critical raises, their updates and all clears. Use

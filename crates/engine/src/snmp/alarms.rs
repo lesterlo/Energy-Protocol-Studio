@@ -7,8 +7,9 @@ mod tests;
 use super::{
     Value, VarBind,
     listener::{Notice, Reply},
+    mib::{Catalog, Event},
 };
-pub use profile::{Severity, Snapshot};
+pub use profile::{Revision, Severity, Snapshot};
 use std::{collections::VecDeque, net::IpAddr};
 
 pub const MAX_ACTIVE: usize = 256;
@@ -25,6 +26,8 @@ pub enum Outcome {
     Late,
     Conflict,
     Unknown,
+    Test,
+    Notification,
     Invalid(&'static str),
     Overload,
 }
@@ -39,6 +42,8 @@ impl Outcome {
             Self::Late => "Late",
             Self::Conflict => "Conflict",
             Self::Unknown => "Unknown",
+            Self::Test => "Test",
+            Self::Notification => "Notification",
             Self::Invalid(_) => "Invalid",
             Self::Overload => "Active limit",
         }
@@ -65,6 +70,8 @@ pub struct Occurrence {
     pub reply: Reply,
     pub count: u64,
     pub acknowledged: bool,
+    /// A matching agent start allows a new uptime epoch on the next sample.
+    restart: bool,
 }
 
 #[derive(Default)]
@@ -129,6 +136,10 @@ impl Alarms {
     }
 
     pub fn receive(&mut self, notice: Notice) {
+        self.receive_with_catalog(notice, &Catalog::default());
+    }
+
+    pub fn receive_with_catalog(&mut self, notice: Notice, catalog: &Catalog) {
         self.counters.received += 1;
         let mut record = Record {
             number: self.counters.received,
@@ -141,14 +152,37 @@ impl Alarms {
             retained: 0,
         };
         // The listener checks both standard prefix bindings before admission.
+        let fields = record.notice.bindings.get(2..).unwrap_or_default();
         if record.notice.oid.arcs() == profile::METER_ALARM {
-            match profile::decode(record.notice.bindings.get(2..).unwrap_or_default()) {
+            match profile::decode(fields) {
                 Ok(alarm) => {
                     record.outcome = self.apply(&alarm, &mut record);
                     record.alarm = Some(alarm);
                 }
                 Err(reason) => record.outcome = Outcome::Invalid(reason),
             }
+        } else {
+            record.outcome = match catalog.event(&record.notice.oid, fields) {
+                Err(reason) => Outcome::Invalid(reason),
+                Ok(Event::Unknown) => Outcome::Unknown,
+                Ok(Event::Notification) => Outcome::Notification,
+                Ok(Event::Test) => Outcome::Test,
+                Ok(Event::Started(metadata)) => {
+                    let source = record.notice.source.ip().to_canonical();
+                    for item in self.active.iter_mut().chain(&mut self.retired) {
+                        if item.source == source
+                            && matches!(&item.latest.revision,
+                            Revision::Uptime { metadata: key, .. } if *key == metadata)
+                        {
+                            item.restart = true;
+                        }
+                    }
+                    Outcome::Notification
+                }
+                Ok(Event::Quality { metadata, fresh }) => {
+                    self.quality(metadata, fresh, &mut record)
+                }
+            };
         }
         record.retained = record.retained_bytes();
         if record.retained > HISTORY_BYTES {
@@ -169,14 +203,28 @@ impl Alarms {
 
     fn apply(&mut self, alarm: &Snapshot, record: &mut Record) -> Outcome {
         let source = record.notice.source.ip().to_canonical();
-        let same = |o: &Occurrence| o.source == source && o.latest.id == alarm.id;
+        let Revision::Sequence { code, sequence } = alarm.revision else {
+            unreachable!()
+        };
+        let same = |o: &Occurrence| {
+            o.source == source
+                && o.latest.id == alarm.id
+                && matches!(o.latest.revision, Revision::Sequence { .. })
+        };
         let position = self.active.iter().position(same);
         let previous = position
             .map(|i| &self.active[i])
             .or_else(|| self.retired.iter().find(|o| same(o)));
         let gap = if let Some(item) = previous {
             let last = &item.latest;
-            if last.code != alarm.code || last.resource != alarm.resource {
+            let Revision::Sequence {
+                code: previous_code,
+                sequence: previous_sequence,
+            } = last.revision
+            else {
+                unreachable!()
+            };
+            if previous_code != code || last.resource != alarm.resource {
                 return Outcome::Conflict;
             }
             record.occurrence = Some(item.number);
@@ -184,40 +232,125 @@ impl Alarms {
             if last == alarm {
                 return Outcome::Duplicate;
             }
-            if alarm.sequence == last.sequence {
+            if sequence == previous_sequence {
                 return Outcome::Conflict;
             }
-            if alarm.sequence < last.sequence || last.cleared {
+            if sequence < previous_sequence || last.cleared {
                 return Outcome::Late;
             }
-            let gap = alarm.sequence - last.sequence > 1;
+            let gap = sequence - previous_sequence > 1;
             if alarm.cleared && !gap && alarm.severity != last.severity {
                 return Outcome::Conflict;
             }
             gap
         } else {
-            if !alarm.cleared && self.active.len() >= MAX_ACTIVE {
-                self.counters.overloaded += 1;
-                return Outcome::Overload;
-            }
-            alarm.sequence != 1 || alarm.cleared
+            sequence != 1 || alarm.cleared
         };
+        self.transition(alarm, record, position, gap)
+    }
+
+    fn quality(&mut self, metadata: super::Oid, fresh: bool, record: &mut Record) -> Outcome {
+        let Some(Value::TimeTicks(ticks)) = record.notice.bindings.first().map(|v| &v.value) else {
+            return Outcome::Invalid("Missing agent uptime");
+        };
+        let ticks = *ticks;
+        let source = record.notice.source.ip().to_canonical();
+        let oid = record.notice.oid.clone();
+        let same = |o: &Occurrence| {
+            o.source == source
+                && matches!(&o.latest.revision, Revision::Uptime { oid: key, .. } if key == &oid)
+        };
+        let position = self.active.iter().position(same);
+        let previous = position
+            .and_then(|i| self.active.get_mut(i))
+            .or_else(|| self.retired.iter_mut().find(|item| same(item)));
+        let mut alarm = Snapshot {
+            revision: Revision::Uptime {
+                oid,
+                ticks,
+                metadata,
+            },
+            id: record.number.to_string(),
+            resource: "Data quality".into(),
+            severity: Severity::Warning,
+            cleared: fresh,
+            timestamp: record.notice.time.clone(),
+            message: if fresh {
+                "Data fresh"
+            } else {
+                "Data unavailable"
+            }
+            .into(),
+            measurement: None,
+            threshold: None,
+        };
+        if let Some(item) = previous {
+            let Revision::Uptime { ticks: last, .. } = item.latest.revision else {
+                unreachable!()
+            };
+            // TimeTicks wraps after about 497 days. A backward sample alone
+            // cannot distinguish a reboot from delayed delivery.
+            let delta = ticks.wrapping_sub(last);
+            let same_state = fresh == item.latest.cleared;
+            let ignored = if !item.restart && delta > i32::MAX as u32 {
+                Some(Outcome::Late)
+            } else if !item.restart && delta == 0 && !same_state {
+                Some(Outcome::Conflict)
+            } else if same_state {
+                Some(Outcome::Duplicate)
+            } else {
+                None
+            };
+            if position.is_some() || ignored.is_some() {
+                alarm.id.clone_from(&item.latest.id);
+            }
+            if let Some(outcome) = ignored {
+                if outcome == Outcome::Duplicate {
+                    // A newer observation fences off delayed opposite states.
+                    item.latest = alarm.clone();
+                    item.reply = record.notice.reply;
+                    item.restart = false;
+                }
+                record.occurrence = Some(item.number);
+                record.acknowledged = Some(item.acknowledged);
+                record.alarm = Some(alarm);
+                return outcome;
+            }
+        }
+        let outcome = self.transition(&alarm, record, position, false);
+        record.alarm = Some(alarm);
+        outcome
+    }
+
+    fn transition(
+        &mut self,
+        alarm: &Snapshot,
+        record: &mut Record,
+        position: Option<usize>,
+        gap: bool,
+    ) -> Outcome {
+        if position.is_none() && !alarm.cleared && self.active.len() >= MAX_ACTIVE {
+            self.counters.overloaded += 1;
+            return Outcome::Overload;
+        }
         record.gap = gap;
         self.counters.gaps += u64::from(gap);
         let item = if let Some(mut item) = position.and_then(|i| self.active.remove(i)) {
             item.count += 1;
             item.latest = alarm.clone();
             item.reply = record.notice.reply;
+            item.restart = false;
             item
         } else {
             Occurrence {
                 number: record.number,
-                source,
+                source: record.notice.source.ip().to_canonical(),
                 first: alarm.timestamp.clone(),
                 latest: alarm.clone(),
                 reply: record.notice.reply,
                 count: 1,
                 acknowledged: false,
+                restart: false,
             }
         };
         record.occurrence = Some(item.number);
@@ -258,6 +391,9 @@ impl Record {
             + oid_storage(self.notice.oid.len())
             + self.notice.bindings.capacity() * size_of::<VarBind>();
         if let Some(s) = &self.alarm {
+            if let Revision::Uptime { oid, metadata, .. } = &s.revision {
+                total += oid_storage(oid.len()) + oid_storage(metadata.len());
+            }
             total += s.id.capacity()
                 + s.resource.capacity()
                 + s.timestamp.capacity()

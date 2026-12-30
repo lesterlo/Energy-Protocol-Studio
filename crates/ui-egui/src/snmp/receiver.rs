@@ -69,7 +69,7 @@ impl Receiver {
         Ok(())
     }
 
-    pub fn update(&mut self) {
+    pub fn update(&mut self, catalog: &Catalog) {
         // A failed rebind must preserve the previous source's history. The first
         // notice may already be queued before the UI observes the ready flag.
         let activate =
@@ -82,7 +82,7 @@ impl Receiver {
             };
         self.service.update(|notice| {
             activate(&mut self.view, &mut self.pending, &mut self.source);
-            self.view.alarms.receive(notice);
+            self.view.alarms.receive_with_catalog(notice, catalog);
         });
         if self.service.ready {
             activate(&mut self.view, &mut self.pending, &mut self.source);
@@ -123,6 +123,7 @@ impl Receiver {
         dir: &Path,
         session: &Session,
         manager: &Connection,
+        catalog: &Catalog,
     ) {
         let running = self.service.active();
         ui.add_enabled_ui(!running, |ui| {
@@ -145,7 +146,7 @@ impl Receiver {
         if running {
             if ui.button("Stop listener").clicked() {
                 self.service.stop();
-                self.update();
+                self.update(catalog);
             }
         } else {
             let endpoint = self.endpoint().ok();
@@ -222,6 +223,9 @@ impl Receiver {
                 ui.monospace(format!("UDP {}    /    Source {}", ep.local, ep.peer));
             }
             ui.label("Receive Traps and Informs from one permitted source.");
+            if catalog.entries().is_empty() {
+                ui.weak(alarms::MIB_HINT);
+            }
             ui.weak("Traps require no response. Informs receive an automatic protocol reply.");
             ui.weak("Acknowledge marks a condition as reviewed locally. Only a clear from the meter ends it.");
         } else {

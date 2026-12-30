@@ -1,9 +1,11 @@
 use super::*;
 use engine::snmp::{
     SecurityLevel,
-    alarms::{Alarms, Occurrence, Outcome, Record, Severity, Snapshot},
+    alarms::{Alarms, Occurrence, Outcome, Record, Revision, Severity, Snapshot},
     listener::Reply,
 };
+
+pub(super) const MIB_HINT: &str = "Load the device MIB in MIB Browser before receiving notifications to recognize supported alarms.";
 
 #[derive(Default)]
 pub(super) struct AlarmView {
@@ -24,7 +26,10 @@ fn color(c: Palette, severity: Severity) -> egui::Color32 {
 
 fn condition(s: &Snapshot) -> String {
     if s.message.is_empty() {
-        format!("Code {}", s.code)
+        match s.revision {
+            Revision::Sequence { code, .. } => format!("Code {code}"),
+            Revision::Uptime { .. } => s.resource.clone(),
+        }
     } else {
         s.message.clone()
     }
@@ -285,21 +290,33 @@ fn active_detail(
         ui.weak("The latest notification has left history.");
     }
     let s = &a.latest;
+    let (code, sequence) = match s.revision {
+        Revision::Sequence { code, sequence } => (code, sequence),
+        Revision::Uptime { ticks, .. } => {
+            ui.monospace(format!("{}    /    {}", a.source, s.resource));
+            ui.label(format!(
+                "First received   {}    ·    Last received   {}",
+                a.first, s.timestamp
+            ));
+            uptime_detail(ui, s, ticks);
+            return opened;
+        }
+    };
     ui.monospace(format!(
-        "{}    /    {}    /    Code {}",
-        a.source, s.resource, s.code
+        "{}    /    {}    /    Code {code}",
+        a.source, s.resource
     ));
     ui.label(format!(
         "First raised   {}    ·    Last raised   {}",
         a.first, s.timestamp
     ));
     ui.label(format!(
-        "Occurrence   {}    ·    Sequence   {}",
-        s.id, s.sequence
+        "Occurrence   {}    ·    Sequence   {sequence}",
+        s.id
     ));
     for (label, value) in [("Measurement", s.measurement), ("Threshold", s.threshold)] {
         if let Some(value) = value {
-            let display = match s.code {
+            let display = match code {
                 1001 => format!(
                     "{:.1} V    /    Integer32   {value}",
                     f64::from(value) / 10.
@@ -314,6 +331,13 @@ fn active_detail(
         }
     }
     opened
+}
+
+fn uptime_detail(ui: &mut Ui, s: &Snapshot, ticks: u32) {
+    ui.label(format!(
+        "Local occurrence   {}    ·    Agent uptime   {ticks} (1/100 s)",
+        s.id
+    ));
 }
 
 fn notification_name(ui: &mut Ui, c: Palette, catalog: &Catalog, oid: &Oid) {
@@ -346,23 +370,47 @@ fn inspect(ui: &mut Ui, c: Palette, catalog: &Catalog, record: &Record) {
     } else {
         delivery(ui, c, n.reply, record.acknowledged);
     }
-    if let Outcome::Invalid(reason) = record.outcome {
-        ui.colored_label(c.error, reason);
+    match record.outcome {
+        Outcome::Invalid(reason) => {
+            ui.colored_label(c.error, reason);
+        }
+        Outcome::Test => {
+            ui.weak("Test notification. No alarm raised.");
+        }
+        Outcome::Notification => {
+            ui.weak("Notification recorded in History only.");
+        }
+        Outcome::Unknown => {
+            ui.weak(MIB_HINT);
+        }
+        _ => {}
     }
     if record.gap {
         ui.colored_label(c.warn, "Earlier revisions are missing.");
     }
     if let Some(s) = &record.alarm {
-        ui.label(format!(
-            "{}    /    {}    /    {}    /    Sequence {}",
-            s.timestamp, s.resource, s.id, s.sequence
-        ));
-        ui.label(format!(
-            "{}    /    Code {}    /    {}",
-            record.outcome.label(),
-            s.code,
-            s.message
-        ));
+        match s.revision {
+            Revision::Sequence { code, sequence } => {
+                ui.label(format!(
+                    "{}    /    {}    /    {}    /    Sequence {sequence}",
+                    s.timestamp, s.resource, s.id
+                ));
+                ui.label(format!(
+                    "{}    /    Code {code}    /    {}",
+                    record.outcome.label(),
+                    s.message
+                ));
+            }
+            Revision::Uptime { ticks, .. } => {
+                ui.label(format!(
+                    "{}    /    {}    /    {}",
+                    record.outcome.label(),
+                    s.resource,
+                    s.message
+                ));
+                uptime_detail(ui, s, ticks);
+            }
+        }
     }
     if catalog.notification(&n.oid).is_some() {
         ui.collapsing("Notification definition", |ui| {
