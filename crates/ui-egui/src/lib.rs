@@ -280,7 +280,7 @@ impl eframe::App for Workbench {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.protocol_rail(ui);
         match self.rail.selected {
-            navigation::Protocol::Snmp => self.snmp.panels(ui, self.colors),
+            navigation::Protocol::Snmp => self.snmp.panels(ui, self.colors, &self.dir),
             navigation::Protocol::Profinet => self.profinet.panels(ui, self.colors),
             navigation::Protocol::Mqtt => self.mqtt.panels(ui, self.colors),
             navigation::Protocol::EthernetIp => self.ethernetip.panels(ui, self.colors),

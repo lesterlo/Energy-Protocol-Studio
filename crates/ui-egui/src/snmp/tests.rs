@@ -2,7 +2,10 @@ use super::*;
 use crate::{Workbench, icon, navigation::Protocol};
 use eframe::App;
 use egui::{Context, Event, FullOutput, Modifiers, Pos2, RawInput, Rect, Shape, vec2};
-use engine::snmp::{SecurityLevel, VarBind};
+use engine::snmp::{
+    SecurityLevel, VarBind,
+    listener::{Notice, Reply},
+};
 use std::{path::PathBuf, time::Instant};
 
 fn load(view: &mut View, path: PathBuf) {
@@ -275,6 +278,170 @@ fn desktop_layout_navigation_masking_and_decoded_values() {
             find(&out, "230.5 V");
             press(&mut app, "Clear log");
             assert!(app.snmp.session.traffic.is_empty());
+            app.snmp.receiver.settings.config.auth_password = "example-mask".into();
+            app.snmp.receiver.settings.config.priv_password = "example-mask".into();
+            let settings = press(&mut app, "Alarms");
+            find(&settings, "Source IP");
+            find(&settings, "Context");
+            find(&settings, "Start listener");
+            let receiver = &mut app.snmp.receiver;
+            receiver.view.alarms.receive(alarm("A", 1, false));
+            let shown = run(&mut app, vec![]);
+            find(&shown, "1 unacknowledged");
+            find(&shown, "1.3.6.1.4.1.32473.1.0.1");
+            assert!(
+                shown
+                    .shapes
+                    .iter()
+                    .filter(|s| matches!(&s.shape,Shape::Text(t) if t.galley.text() == "1"))
+                    .count()
+                    >= 3
+            );
+            let detail_x = find(&shown, "Local acknowledgment records review only. The condition stays active until cleared.").left();
+            let heading_x = shown
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    Shape::Text(t) if t.galley.text() == "Voltage high" => {
+                        Some(t.visual_bounding_rect().left())
+                    }
+                    _ => None,
+                })
+                .next_back()
+                .unwrap();
+            assert!(
+                (heading_x - detail_x).abs() < 6.,
+                "Heading at {heading_x}, details at {detail_x}"
+            );
+            let expanded = press(&mut app, icon::LIST);
+            assert!(screen.contains_rect(find(&expanded, &format!("{}    SNMP", icon::PULSE))));
+            press(&mut app, &format!("{}    SNMP", icon::PULSE));
+            app.snmp.receiver.view.alarms.receive(alarm("B", 1, false));
+            let ack = press(&mut app, "Acknowledge");
+            find(&ack, "1 unacknowledged");
+            assert!(app.snmp.receiver.view.alarms.active()[1].acknowledged);
+            let mut retry = alarm("A", 1, false);
+            retry.reply = Reply::Trap;
+            app.snmp.receiver.view.alarms.receive(retry);
+            let events = press(&mut app, "View history");
+            assert_eq!(app.snmp.receiver.view.record_id, Some(3));
+            find(&events, "Duplicate");
+            find(&events, "Trap    /    No response required");
+            app.snmp.receiver.view.alarms.receive(alarm("A", 2, true));
+            run(&mut app, vec![]);
+            assert_eq!(app.snmp.receiver.view.record_id, Some(3));
+            press(&mut app, "Active");
+            assert_eq!(app.snmp.receiver.view.active_id, Some(2));
+            assert_eq!(app.snmp.unacknowledged(), 1);
+            app.snmp.receiver.service.error = Some("Example error ".repeat(20));
+            app.snmp.connection.config.host = "a".repeat(255);
+            app.snmp.session.ready = true;
+            let out = run(&mut app, vec![]);
+            assert!(screen.contains_rect(find(&out, "Read only")));
         }
     }
+}
+
+fn alarm(id: &str, seq: u32, clear: bool) -> Notice {
+    let oid = Oid::new([1, 3, 6, 1, 4, 1, 32473, 1, 0, 1]);
+    let mut bindings = vec![
+        VarBind::new(Oid::new([1, 3, 6, 1, 2, 1, 1, 3, 0]), Value::TimeTicks(20)),
+        VarBind::new(
+            Oid::new([1, 3, 6, 1, 6, 3, 1, 1, 4, 1, 0]),
+            Value::ObjectIdentifier(oid.clone()),
+        ),
+    ];
+    for (i, value) in [
+        Value::Integer(1001),
+        Value::from(id),
+        Value::from("input-A"),
+        Value::Integer(1),
+        Value::Integer(if clear { 2 } else { 1 }),
+        Value::Gauge32(seq),
+        Value::from(&[7, 234, 12, 30, 14, 8, 31, 5, b'+', 0, 0][..]),
+        Value::from("Voltage high"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        bindings.push(VarBind::new(
+            Oid::new([1, 3, 6, 1, 4, 1, 32473, 1, 3, i as u32 + 1, 0]),
+            value,
+        ));
+    }
+    Notice {
+        oid,
+        bindings,
+        time: "2026-12-30T14:08:32Z".into(),
+        source: "127.0.0.1:1161".parse().unwrap(),
+        version: Version::V3,
+        level: Some(SecurityLevel::AuthPriv),
+        reply: Reply::Sent,
+        bytes: 256,
+    }
+}
+
+#[test]
+fn background_listener_consent_and_rebind_keep_sessions_independent() {
+    use std::net::UdpSocket;
+    let mut view = View::default();
+    let dir = tempfile::tempdir().unwrap();
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let free = || {
+        UdpSocket::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+    };
+    let receiver = &mut view.receiver;
+    receiver.settings.config.version = Version::V2c;
+    receiver.bind = "192.0.2.1".into();
+    receiver.consent = Some(receiver.endpoint().unwrap());
+    receiver.settings.port = "1163".into();
+    assert!(receiver.start(dir.path()).unwrap_err().contains("Confirm"));
+    let endpoint = free();
+    receiver.bind = "127.0.0.1".into();
+    receiver.settings.port = endpoint.port().to_string();
+    receiver.start(dir.path()).unwrap();
+    let wait = |view: &mut View, done: fn(&receiver::Receiver) -> bool| {
+        let start = Instant::now();
+        while !done(&view.receiver) {
+            view.refresh();
+            assert!(start.elapsed() < Duration::from_secs(4), "Listener timeout");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    wait(&mut view, |r| r.service.ready);
+    assert!(view.tab == Tab::Browser && view.active() && !view.manager_active());
+    // Synthetic SNMPv2c coldStart Trap, with only the two mandatory bindings.
+    let trap = b"\x30\x40\x02\x01\x01\x04\x06public\xa7\x33\x02\x01\x01\x02\x01\x00\x02\x01\x00\x30\x28\
+        \x30\x0d\x06\x08\x2b\x06\x01\x02\x01\x01\x03\x00\x43\x01\x00\
+        \x30\x17\x06\x0a\x2b\x06\x01\x06\x03\x01\x01\x04\x01\x00\x06\x09\x2b\x06\x01\x06\x03\x01\x01\x05\x01";
+    sender.send_to(trap, endpoint).unwrap();
+    wait(&mut view, |r| !r.view.alarms.history().is_empty());
+    assert_eq!(
+        view.receiver.view.alarms.history()[0].notice.reply,
+        Reply::Trap
+    );
+    view.receiver.view.alarms.receive(alarm("A", 1, false));
+    view.receiver.service.stop();
+    view.refresh();
+    assert!(view.receiver.view.interrupted);
+    view.receiver.start(dir.path()).unwrap();
+    wait(&mut view, |r| r.service.ready);
+    assert!(view.receiver.view.interrupted);
+    assert_eq!(view.unacknowledged(), 1);
+    view.receiver.service.stop();
+    view.refresh();
+    view.receiver.settings.port = sender.local_addr().unwrap().port().to_string();
+    view.receiver.settings.config.host = "127.0.0.2".into();
+    view.receiver.start(dir.path()).unwrap();
+    wait(&mut view, |r| !r.service.active());
+    assert!(view.receiver.service.error.is_some());
+    assert_eq!(view.unacknowledged(), 1);
+    view.receiver.settings.port = free().port().to_string();
+    view.receiver.start(dir.path()).unwrap();
+    wait(&mut view, |r| r.service.ready);
+    assert!(view.receiver.view.alarms.history().is_empty());
+    assert_eq!(view.unacknowledged(), 0);
 }

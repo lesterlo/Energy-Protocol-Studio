@@ -1,7 +1,9 @@
-//! Read-only SNMP manager. All session and MIB state is transient.
+//! Read-only SNMP manager and independent notification listener. All session and MIB state is transient.
+mod alarms;
 mod browser;
 mod connection;
 mod monitor;
+mod receiver;
 mod requests;
 #[cfg(test)]
 mod tests;
@@ -21,12 +23,15 @@ enum Tab {
     Requests,
     Watch,
     Traffic,
+    Alarms,
 }
 
 #[derive(Default)]
 pub(super) struct View {
     session: Session,
     connection: Connection,
+    receiver: receiver::Receiver,
+    listener_form: bool,
     tab: Tab,
     browser: Browser,
     request: Request,
@@ -40,6 +45,7 @@ impl View {
         // can replace session.error without changing the manual sequence.
         let pending = self.session.elapsed.is_none();
         self.session.update();
+        self.receiver.update();
         if pending && self.session.elapsed.is_some() {
             self.request.completed(&self.session);
         }
@@ -48,12 +54,23 @@ impl View {
         }
     }
 
+    pub fn unacknowledged(&self) -> usize {
+        self.receiver.view.alarms.unacknowledged()
+    }
+
     pub fn active(&self) -> bool {
+        self.manager_active() || self.receiver.service.active()
+    }
+
+    fn manager_active(&self) -> bool {
         self.session.ready || self.session.busy
     }
 
     pub fn updating(&self) -> bool {
-        self.session.busy || self.session.polling || self.browser.loading()
+        self.session.busy
+            || self.session.polling
+            || self.browser.loading()
+            || self.receiver.service.active()
     }
 
     fn ready(&self) -> bool {
@@ -68,13 +85,14 @@ impl View {
         }
     }
 
-    pub fn panels(&mut self, ui: &mut Ui, c: Palette) {
+    pub fn panels(&mut self, ui: &mut Ui, c: Palette, dir: &std::path::Path) {
         Panel::top("SNMP status")
             .frame(c.panel(14, 8))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading("SNMP");
                     ui.separator();
+                    ui.weak("Manager");
                     let s = &mut self.session;
                     let (text, color) = if s.polling {
                         ("Polling", c.accent)
@@ -90,9 +108,9 @@ impl View {
                         ("Ready", c.quiet)
                     };
                     ui.colored_label(color, text);
-                    if s.ready || s.busy {
+                    if (s.ready || s.busy) && ui.available_width() > 895. {
                         let endpoint = self.connection.endpoint();
-                        ui.add_sized([310., 26.], Label::new(&endpoint).truncate())
+                        ui.add_sized([255., 26.], Label::new(&endpoint).truncate())
                             .on_hover_text(endpoint);
                     }
                     if (s.busy || s.polling)
@@ -102,6 +120,9 @@ impl View {
                     {
                         s.cancel();
                     }
+                    ui.separator();
+                    ui.weak("Listener");
+                    self.receiver.status(ui, c);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.colored_label(c.quiet, "Read only");
                     });
@@ -124,9 +145,28 @@ impl View {
             .resizable(false)
             .frame(c.panel(14, 12))
             .show(ui, |ui| {
-                ScrollArea::vertical()
-                    .id_salt("SNMP connection")
-                    .show(ui, |ui| self.connection(ui, c));
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.listener_form, false, "Manager");
+                    if ui
+                        .selectable_value(&mut self.listener_form, true, "Listener")
+                        .clicked()
+                    {
+                        self.tab = Tab::Alarms;
+                    }
+                });
+                ui.separator();
+                ui.push_id(self.listener_form, |ui| {
+                    ScrollArea::vertical()
+                        .id_salt("SNMP connection")
+                        .show(ui, |ui| {
+                            if self.listener_form {
+                                self.receiver
+                                    .form(ui, c, dir, &self.session, &self.connection);
+                            } else {
+                                self.connection(ui, c);
+                            }
+                        });
+                });
             });
         CentralPanel::default()
             .frame(Frame::new().fill(c.canvas).inner_margin(14))
@@ -137,9 +177,24 @@ impl View {
                         (Tab::Requests, "Requests"),
                         (Tab::Watch, "Watch"),
                         (Tab::Traffic, "Traffic"),
+                        (Tab::Alarms, "Alarms"),
                     ] {
                         if c.tab(ui, self.tab == tab, title) {
                             self.tab = tab;
+                            self.listener_form = tab == Tab::Alarms;
+                        }
+                    }
+                    let count = self.unacknowledged();
+                    if count > 0 {
+                        let (rect, response) =
+                            ui.allocate_exact_size(egui::vec2(28., 18.), egui::Sense::click());
+                        badge(ui, c, rect.right_center(), count);
+                        if response
+                            .on_hover_text("Unacknowledged active alarms")
+                            .clicked()
+                        {
+                            self.tab = Tab::Alarms;
+                            self.listener_form = true;
                         }
                     }
                 });
@@ -150,6 +205,7 @@ impl View {
                     Tab::Requests => self.requests(ui, c),
                     Tab::Watch => self.watch(ui, c),
                     Tab::Traffic => self.traffic(ui, c),
+                    Tab::Alarms => self.receiver.panel(ui, c, &self.browser.catalog),
                 });
             });
     }
@@ -303,4 +359,34 @@ fn table<const N: usize>(
             });
         });
     clicked
+}
+
+pub(super) fn badge(ui: &Ui, c: Palette, right: egui::Pos2, count: usize) {
+    let width = if count > 99 {
+        28.
+    } else if count > 9 {
+        22.
+    } else {
+        18.
+    };
+    let rect =
+        egui::Rect::from_center_size(right - egui::vec2(width / 2., 0.), egui::vec2(width, 18.));
+    ui.painter().rect_filled(rect, 9., c.error);
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        count.to_string(),
+        egui::FontId::proportional(12.),
+        c.canvas,
+    );
+}
+
+fn notification_details(ui: &mut Ui, catalog: &Catalog, oid: &Oid) {
+    if let Some(details) = catalog.notification(oid) {
+        ui.label(preview(details.description.to_owned(), 8192));
+        if !details.objects.is_empty() {
+            ui.weak("OBJECTS in wire order");
+            ui.label(preview(details.objects.join(", "), 8192));
+        }
+    }
 }

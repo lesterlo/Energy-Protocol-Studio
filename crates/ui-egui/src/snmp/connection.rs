@@ -4,7 +4,7 @@ use engine::snmp::{AuthProtocol as Auth, Config, PrivProtocol as Privacy, Securi
 
 pub(super) struct Connection {
     pub config: Config,
-    port: String,
+    pub(super) port: String,
     timeout: String,
     retries: String,
 }
@@ -28,7 +28,7 @@ const LEVELS: [(Level, &str); 3] = [
 ];
 
 impl Connection {
-    fn settings(&self) -> Result<Config, String> {
+    pub(super) fn settings(&self) -> Result<Config, String> {
         Ok(Config {
             host: self.config.host.trim().to_owned(),
             port: parse(&self.port, "UDP port")?,
@@ -52,12 +52,9 @@ impl Connection {
     }
 
     fn form(&mut self, ui: &mut Ui, c: Palette) {
-        let cfg = &mut self.config;
         ui.label(c.caption("CONNECTION"));
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut cfg.version, Version::V2c, "SNMPv2c");
-            ui.selectable_value(&mut cfg.version, Version::V3, "SNMPv3");
-        });
+        self.version(ui);
+        let cfg = &mut self.config;
         Grid::new("SNMP endpoint")
             .num_columns(2)
             .min_col_width(111.)
@@ -70,6 +67,19 @@ impl Connection {
         ui.add_space(6.);
         ui.separator();
         ui.label(c.caption("SECURITY"));
+        self.security(ui);
+    }
+
+    pub(super) fn version(&mut self, ui: &mut Ui) {
+        let cfg = &mut self.config;
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut cfg.version, Version::V2c, "SNMPv2c");
+            ui.selectable_value(&mut cfg.version, Version::V3, "SNMPv3");
+        });
+    }
+
+    pub(super) fn security(&mut self, ui: &mut Ui) {
+        let cfg = &mut self.config;
         Grid::new("SNMP security")
             .num_columns(2)
             .min_col_width(111.)
@@ -115,7 +125,7 @@ impl Connection {
             });
     }
 
-    fn warnings(&self, ui: &mut Ui, c: Palette) {
+    pub(super) fn warnings(&self, ui: &mut Ui, c: Palette) {
         let cfg = &self.config;
         if cfg.version == Version::V2c {
             ui.colored_label(
@@ -143,7 +153,7 @@ impl Connection {
     }
 }
 
-fn input(ui: &mut Ui, label: &str, value: &mut String, secret: bool) {
+pub(super) fn input(ui: &mut Ui, label: &str, value: &mut String, secret: bool) {
     ui.label(label);
     ui.add(
         TextEdit::singleline(value)
@@ -183,10 +193,10 @@ fn select<T: Copy + PartialEq>(
 
 impl View {
     pub(super) fn connection(&mut self, ui: &mut Ui, c: Palette) {
-        ui.add_enabled_ui(!self.active(), |ui| self.connection.form(ui, c));
+        ui.add_enabled_ui(!self.manager_active(), |ui| self.connection.form(ui, c));
         self.connection.warnings(ui, c);
         ui.add_space(4.);
-        if !self.active() {
+        if !self.manager_active() {
             if ui
                 .add(c.primary("Connect"))
                 .on_hover_text("Prepare UDP session. Use Test agent to verify a response.")

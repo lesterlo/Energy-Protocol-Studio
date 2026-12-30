@@ -264,6 +264,7 @@ impl Browser {
             });
         let Some(details) = details else {
             ui.label(item.kind.to_string());
+            notification_details(ui, &self.catalog, &item.oid);
             return None;
         };
         let scalar = item.kind == Kind::Scalar;
