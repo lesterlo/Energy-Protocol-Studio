@@ -1,0 +1,292 @@
+//! Offline MIB catalog for the read-only SNMP manager.
+
+use super::{Oid, Value, parse_oid};
+pub use async_snmp::mib_support::Kind;
+use async_snmp::mib_support::{self, Access, Loader, Mib, source};
+use std::{collections::BTreeMap, fs::File, io::Read, path::PathBuf};
+
+const MAX_FILES: usize = 64;
+const MAX_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_NODES: usize = 50_000;
+
+/// Nodes in module and numeric OID order, including non-readable tree parents.
+pub struct Entry {
+    pub module: String,
+    pub name: String,
+    pub oid: Oid,
+    pub kind: Kind,
+}
+
+pub struct Details<'a> {
+    pub description: &'a str,
+    pub syntax: String,
+    pub units: &'a str,
+    pub hint: &'a str,
+    pub access: Access,
+}
+
+#[derive(Default)]
+pub struct Catalog {
+    mib: Option<Mib>,
+    entries: Vec<Entry>,
+}
+
+// The in-memory source needs the declared module name, not the filename.
+// Only inspect the header here. The SMI parser handles the module itself.
+fn module_name(bytes: &[u8]) -> Option<&str> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let mut header = bytes
+        .split(|b| *b == b'\n')
+        .filter_map(|line| std::str::from_utf8(line).ok())
+        .flat_map(|s| s.split("--").step_by(2))
+        .flat_map(str::split_ascii_whitespace);
+    let name = header.next()?;
+    (name.len() <= 128
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        && header.next()? == "DEFINITIONS")
+        .then_some(name)
+}
+
+impl Catalog {
+    /// Build a replacement catalog offline. No search paths or implicit file reads.
+    pub fn from_files(paths: &[PathBuf]) -> Result<Self, String> {
+        if paths.is_empty() || paths.len() > MAX_FILES {
+            return Err(format!("Select 1 to {MAX_FILES} MIB files."));
+        }
+        let mut remaining = MAX_BYTES;
+        let mut modules = BTreeMap::new();
+        for (i, path) in paths.iter().enumerate() {
+            let read_error = |_| format!("Cannot read selected MIB {}.", i + 1);
+            if !path.metadata().map_err(read_error)?.is_file() {
+                return Err("Only regular MIB files are supported.".into());
+            }
+            let mut bytes = Vec::new();
+            File::open(path)
+                .map_err(read_error)?
+                .take(remaining + 1)
+                .read_to_end(&mut bytes)
+                .map_err(read_error)?;
+            remaining = remaining
+                .checked_sub(bytes.len() as u64)
+                .ok_or("The selected MIBs exceed 8 MiB.")?;
+            let name = module_name(&bytes)
+                .ok_or_else(|| format!("Invalid module header in selected MIB {}.", i + 1))?;
+            if modules.contains_key(name) {
+                return Err(format!("Duplicate module {name}."));
+            }
+            modules.insert(name.to_owned(), bytes);
+        }
+        let mib = Loader::new()
+            .modules(modules.keys().cloned())
+            .source(source::memory_modules(modules))
+            .load()
+            .map_err(|_| "MIB parsing failed. Check syntax and select all dependencies.")?;
+        for module in mib.user_modules() {
+            for import in module.imports() {
+                if mib.module(&import.module).is_none()
+                    && import
+                        .symbols
+                        .iter()
+                        .any(|s| module.import_source(&s.name).is_none())
+                {
+                    return Err(format!(
+                        "{} requires {}. Load both modules together.",
+                        module.name(),
+                        import.module
+                    ));
+                }
+            }
+        }
+        if !mib.unresolved().is_empty() || mib.has_errors() {
+            return Err("Unresolved symbols or MIB syntax errors. Check the selected modules and their imports.".into());
+        }
+        if mib.node_count() > MAX_NODES {
+            return Err(format!("The selected MIBs exceed {MAX_NODES} nodes."));
+        }
+        let mut entries = Vec::new();
+        for module in mib.user_modules() {
+            for node in module.nodes().filter(|n| !n.name().is_empty()) {
+                let oid = Oid::from(node.oid());
+                oid.validate_for_wire()
+                    .map_err(|_| "A MIB contains an invalid OID.")?;
+                entries.push(Entry {
+                    module: module.name().into(),
+                    name: node.name().into(),
+                    kind: node.kind(),
+                    oid,
+                });
+            }
+        }
+        entries.sort_by(|a, b| a.module.cmp(&b.module).then(a.oid.cmp(&b.oid)));
+        Ok(Self {
+            mib: Some(mib),
+            entries,
+        })
+    }
+
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    pub fn details(&self, oid: &Oid) -> Option<Details<'_>> {
+        let mib = self.mib.as_ref()?;
+        let object = mib.exact_node_by_oid(&oid.to_mib_oid())?.object()?;
+        Some(Details {
+            description: object.description(),
+            syntax: object
+                .ty()
+                .map(|t| t.effective_base().to_string())
+                .unwrap_or_default(),
+            units: object.units(),
+            hint: object.effective_display_hint(),
+            access: object.access(),
+        })
+    }
+
+    /// Never infer a scalar suffix here. GETNEXT and subtree requests may
+    /// deliberately target a base node rather than its first instance.
+    pub fn resolve(&self, text: &str) -> Result<Oid, String> {
+        let text = text.trim();
+        if text.is_empty() || text.starts_with(|c: char| c == '.' || c.is_ascii_digit()) {
+            return parse_oid(text);
+        }
+        let mib = self
+            .mib
+            .as_ref()
+            .ok_or("Load a MIB or enter a numeric OID.")?;
+        let (name, suffix) = text.split_once('.').unwrap_or((text, ""));
+        if text.len() > 1700
+            || text.ends_with('.')
+            || !suffix.bytes().all(|c| c == b'.' || c.is_ascii_digit())
+        {
+            return Err("Invalid OID or instance suffix.".into());
+        }
+        if !name.contains("::") && mib.nodes_by_name(name).len() > 1 {
+            return Err("Ambiguous name. Qualify it as MODULE::object.".into());
+        }
+        let oid = mib_support::resolve_oid(mib, text)
+            .map_err(|_| "Unknown MIB name or invalid suffix.")?;
+        oid.validate_for_wire()
+            .map_err(|_| "Invalid OID arcs or length.")?;
+        Ok(oid)
+    }
+
+    pub fn name(&self, oid: &Oid) -> String {
+        self.mib
+            .as_ref()
+            .map_or_else(|| oid.to_string(), |mib| mib_support::format_oid(mib, oid))
+    }
+
+    pub fn display(&self, oid: &Oid, value: &Value) -> String {
+        let Some(mib) = &self.mib else {
+            return value.to_string();
+        };
+        let mut output = mib_support::format_value(mib, oid, value);
+        if !value.is_exception()
+            && !matches!(value, Value::Null)
+            && let Some(object) = mib.lookup_instance(&oid.to_mib_oid()).node().object()
+            && !object.units().is_empty()
+        {
+            output.push(' ');
+            output.push_str(object.units());
+        }
+        output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    const METER: &str = include_str!("../../../../docs/EXAMPLE-METER-MIB.mib");
+    const STATE: &str = r#"EXAMPLE-STATE-MIB DEFINITIONS ::= BEGIN
+IMPORTS OBJECT-TYPE FROM SNMPv2-SMI measurements FROM EXAMPLE-METER-MIB;
+meterState OBJECT-TYPE
+    SYNTAX INTEGER { idle(0), active(1) }
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Synthetic state."
+    ::= { measurements 7 }
+END"#;
+
+    #[test]
+    fn numeric_without_modules_and_symbolic_instances_with_metadata() {
+        let catalog = Catalog::default();
+        let numeric = "1.3.6.1.4.1.32473.1.1.1.0";
+        let voltage = catalog.resolve(numeric).unwrap();
+        assert_eq!(catalog.resolve(&format!(".{numeric}")), Ok(voltage.clone()));
+        assert!(catalog.resolve("meterVoltage.0").is_err());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("example.txt");
+        fs::write(&path, METER).unwrap();
+        let catalog = Catalog::from_files(&[path]).unwrap();
+        assert_eq!(
+            catalog.resolve("EXAMPLE-METER-MIB::meterVoltage.0"),
+            Ok(voltage.clone())
+        );
+        assert_eq!(catalog.resolve("meterVoltage.0"), Ok(voltage.clone()));
+        assert_eq!(catalog.resolve("measurements.1.0"), Ok(voltage.clone()));
+        assert_eq!(catalog.name(&voltage), "EXAMPLE-METER-MIB::meterVoltage.0");
+        assert_eq!(catalog.display(&voltage, &Value::Gauge32(2305)), "230.5 V");
+        assert_eq!(
+            catalog.display(&voltage, &Value::NoSuchInstance),
+            "noSuchInstance"
+        );
+        let entry = catalog
+            .entries()
+            .iter()
+            .find(|e| e.name == "meterVoltage")
+            .unwrap();
+        assert_eq!(entry.kind, Kind::Scalar);
+        assert_eq!(entry.oid.child(0), voltage);
+        let details = catalog.details(&entry.oid).unwrap();
+        assert_eq!(details.syntax, "Gauge32");
+        assert_eq!(details.hint, "d-1");
+        assert_eq!(details.access, Access::ReadOnly);
+        assert!(details.description.contains("RMS voltage"));
+        for invalid in [
+            "meterVoltage.",
+            "meterVoltage..0",
+            "meterVoltage.-1",
+            "unknown.0",
+            "3.2.1",
+        ] {
+            assert!(catalog.resolve(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn imports_use_selected_modules_only_and_enums_are_decoded() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state.mib");
+        let meter = dir.path().join("EXAMPLE-METER-MIB.mib");
+        fs::write(&meter, METER).unwrap();
+        fs::write(&state, STATE).unwrap();
+        let error = Catalog::from_files(std::slice::from_ref(&state))
+            .err()
+            .unwrap();
+        assert!(error.contains("EXAMPLE-METER-MIB"), "{error}");
+        let catalog = Catalog::from_files(&[state, meter]).unwrap();
+        let oid = catalog.resolve("meterState.0").unwrap();
+        assert_eq!(catalog.display(&oid, &Value::Integer(1)), "active(1)");
+    }
+
+    #[test]
+    fn malformed_duplicate_and_oversized_inputs_fail_without_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample.mib");
+        for data in ["", "BAD-MIB DEFINITIONS ::= BEGIN broken OBJECT-TYPE"] {
+            fs::write(&file, data).unwrap();
+            let error = Catalog::from_files(std::slice::from_ref(&file))
+                .err()
+                .unwrap();
+            assert!(!error.contains("sample.mib"));
+        }
+        fs::write(&file, METER).unwrap();
+        assert!(Catalog::from_files(&[file.clone(), file.clone()]).is_err());
+        File::create(&file).unwrap().set_len(MAX_BYTES + 1).unwrap();
+        assert!(Catalog::from_files(&[file]).is_err());
+    }
+}

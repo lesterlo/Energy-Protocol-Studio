@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+async-snmp = { version = "=0.20.2", default-features = false, features = ["mib", "crypto-rustcrypto"] }
 bacnet = { path = "../bacnet" }
 crc = "3"
 base64 = "0.22"
@@ -24,4 +25,5 @@ time = { version = "0.3", features = ["formatting"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
+async-snmp = { version = "=0.20.2", default-features = false, features = ["agent", "crypto-rustcrypto"] }
 iec61850 = { path = "../iec61850", features = ["fixture"] }

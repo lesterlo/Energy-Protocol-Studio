@@ -1,0 +1,87 @@
+-- Synthetic scalar readings for Energy Protocol Studio, by Lester Lo.
+-- The enterprise number is reserved for documentation by RFC 5612.
+EXAMPLE-METER-MIB DEFINITIONS ::= BEGIN
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, enterprises, Gauge32, Integer32, Counter64
+        FROM SNMPv2-SMI
+    TEXTUAL-CONVENTION
+        FROM SNMPv2-TC;
+
+exampleMeter MODULE-IDENTITY
+    LAST-UPDATED "202612300000Z"
+    ORGANIZATION "Lester Lo"
+    CONTACT-INFO "Energy Protocol Studio"
+    DESCRIPTION  "An illustrative meter with read-only scalar values."
+    REVISION     "202612300000Z"
+    DESCRIPTION  "Initial version."
+    ::= { enterprises 32473 1 }
+
+Tenths ::= TEXTUAL-CONVENTION
+    DISPLAY-HINT "d-1"
+    STATUS current
+    DESCRIPTION "An unsigned measurement with one implied decimal place."
+    SYNTAX Gauge32
+
+Hundredths ::= TEXTUAL-CONVENTION
+    DISPLAY-HINT "d-2"
+    STATUS current
+    DESCRIPTION "An unsigned measurement with two implied decimal places."
+    SYNTAX Gauge32
+
+PowerFactor ::= TEXTUAL-CONVENTION
+    DISPLAY-HINT "d-3"
+    STATUS current
+    DESCRIPTION "A signed ratio with three implied decimal places."
+    SYNTAX Integer32 (-1000..1000)
+
+measurements OBJECT IDENTIFIER ::= { exampleMeter 1 }
+
+meterVoltage OBJECT-TYPE
+    SYNTAX Tenths
+    UNITS "V"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "RMS voltage at the meter input, in tenths of a volt."
+    ::= { measurements 1 }
+
+meterCurrent OBJECT-TYPE
+    SYNTAX Hundredths
+    UNITS "A"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "RMS current in hundredths of an ampere."
+    ::= { measurements 2 }
+
+meterPower OBJECT-TYPE
+    SYNTAX Integer32
+    UNITS "W"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Active power in watts. Positive values indicate import."
+    ::= { measurements 3 }
+
+meterFrequency OBJECT-TYPE
+    SYNTAX Hundredths
+    UNITS "Hz"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Line frequency in hundredths of a hertz."
+    ::= { measurements 4 }
+
+meterPowerFactor OBJECT-TYPE
+    SYNTAX PowerFactor
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Ratio of active power to apparent power, in thousandths."
+    ::= { measurements 5 }
+
+meterEnergy OBJECT-TYPE
+    SYNTAX Counter64
+    UNITS "Wh"
+    MAX-ACCESS read-only
+    STATUS current
+    DESCRIPTION "Imported energy in watt-hours since the last reset."
+    ::= { measurements 6 }
+
+END
