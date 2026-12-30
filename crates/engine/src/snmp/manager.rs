@@ -106,6 +106,13 @@ pub enum Operation {
     Watch,
 }
 
+impl Operation {
+    pub(super) fn row_status(self, count: usize) -> String {
+        let unit = if count == 1 { "row" } else { "rows" };
+        format!("{self} • {count} {unit}")
+    }
+}
+
 impl fmt::Display for Operation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -428,7 +435,7 @@ impl Session {
                     } else if rows > 0 {
                         self.results.extend_from_slice(&frame.bindings[..rows]);
                         self.observed = Some(frame.time.clone());
-                        self.status = format!("{} • {} rows", frame.operation, self.results.len());
+                        self.status = frame.operation.row_status(self.results.len());
                     }
                     self.record(frame);
                 }

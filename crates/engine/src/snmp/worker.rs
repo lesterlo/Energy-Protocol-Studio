@@ -168,14 +168,60 @@ fn describe(error: &Error) -> String {
             status, location, ..
         } => format!("Agent error {status:?} at index {}", location.raw_index()),
         Error::Timeout(_) => "Timeout waiting for an accepted response".into(),
-        Error::Report { status, .. } if !matches!(**status, ReportStatus::Other { .. }) => {
-            format!("SNMPv3 report • {status}")
-        }
+        Error::Report { status, .. } => describe_report(status),
         Error::ResponseShape { .. } | Error::BulkResponseShape { .. } => {
             "Unexpected response OIDs or cardinality".into()
         }
         other => format!("SNMP {} error", other.kind().as_str()),
     }
+}
+
+fn describe_report(status: &ReportStatus) -> String {
+    use async_snmp::v3::report_oids as oids;
+    let (name, oid, advice) = match status {
+        ReportStatus::UnsupportedSecurityLevel { .. } => (
+            "usmStatsUnsupportedSecLevels",
+            oids::unsupported_sec_levels(),
+            "Check the configured security level for this user.",
+        ),
+        ReportStatus::NotInTimeWindow { .. } => (
+            "usmStatsNotInTimeWindows",
+            oids::not_in_time_windows(),
+            "Reconnect to synchronize the engine clock.",
+        ),
+        ReportStatus::UnknownUserName { .. } => (
+            "usmStatsUnknownUserNames",
+            oids::unknown_user_names(),
+            "Check the username and its case.",
+        ),
+        ReportStatus::UnknownEngineId { .. } => (
+            "usmStatsUnknownEngineIDs",
+            oids::unknown_engine_ids(),
+            "Reconnect to rediscover the agent engine ID.",
+        ),
+        ReportStatus::WrongDigest { .. } => (
+            "usmStatsWrongDigests",
+            oids::wrong_digests(),
+            "Check the authentication algorithm and password.",
+        ),
+        ReportStatus::DecryptionError { .. } => (
+            "usmStatsDecryptionErrors",
+            oids::decryption_errors(),
+            "Check the privacy algorithm and password.",
+        ),
+        ReportStatus::UnknownPduHandler { .. } => (
+            "snmpUnknownPDUHandlers",
+            oids::unknown_pdu_handlers(),
+            "Check that the agent supports this operation.",
+        ),
+        ReportStatus::UnknownContext { .. } => (
+            "snmpUnknownContexts",
+            oids::unknown_contexts(),
+            "Check the context name.",
+        ),
+        _ => return "Unrecognized SNMPv3 report".into(),
+    };
+    format!("SNMPv3 report • {status}. {advice} {name}.0 ({oid})")
 }
 
 pub(super) async fn run(peer: Arc<Peer>, query: Query, tx: mpsc::Sender<Event>) {
@@ -269,9 +315,10 @@ async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<Str
             received,
             bytes,
             latency: Some(elapsed),
-            status: error
-                .clone()
-                .unwrap_or_else(|| format!("{} bindings", bindings.len())),
+            status: error.clone().unwrap_or_else(|| match bindings.len() {
+                1 => "1 binding".into(),
+                count => format!("{count} bindings"),
+            }),
             bindings,
         };
         tx.send(Event::Outcome {
@@ -305,7 +352,7 @@ async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<Str
                 continue;
             }
         }
-        return Ok(format!("{operation} • {total} rows"));
+        return Ok(operation.row_status(total));
     }
 }
 
@@ -334,6 +381,39 @@ fn walk_page(
 mod tests {
     use super::*;
     use crate::snmp::Value;
+
+    #[test]
+    fn standard_reports_include_action_and_oid_but_unknown_values_are_omitted() {
+        for (report, name, instance, advice) in [
+            (
+                ReportStatus::UnknownUserName { counter: 1 },
+                "usmStatsUnknownUserNames",
+                3,
+                "username",
+            ),
+            (
+                ReportStatus::WrongDigest { counter: 1 },
+                "usmStatsWrongDigests",
+                5,
+                "authentication",
+            ),
+            (
+                ReportStatus::DecryptionError { counter: 1 },
+                "usmStatsDecryptionErrors",
+                6,
+                "privacy",
+            ),
+        ] {
+            let text = describe_report(&report);
+            assert!(text.contains(&format!("{name}.0 (1.3.6.1.6.3.15.1.1.{instance}.0)")));
+            assert!(text.contains(advice));
+        }
+        let unknown = ReportStatus::Other {
+            oid: Oid::from_slice(&[1, 3, 6]),
+            value: Value::OctetString("synthetic".into()),
+        };
+        assert_eq!(describe_report(&unknown), "Unrecognized SNMPv3 report");
+    }
 
     #[test]
     fn walk_stops_before_exceptions_and_rejects_stalls() {
