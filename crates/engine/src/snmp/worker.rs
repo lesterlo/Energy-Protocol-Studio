@@ -1,0 +1,351 @@
+use super::{Config, Frame, LIMIT, Oid, Operation, SecurityLevel, VarBind, Version};
+use crate::now_utc;
+use async_snmp::{
+    Auth, ClientBuilder, CommandContext, Error, ResponseMetadata, ResponseShapePolicy, Retry,
+    RunningUdpEndpoint, TransportObserver, UdpClient, UdpEndpoint, UsmConfig, v3::ReportStatus,
+};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
+use tokio::{net::lookup_host, sync::mpsc, time::timeout};
+
+pub(super) struct Peer {
+    client: UdpClient,
+    observer: TransportObserver,
+    _endpoint: RunningUdpEndpoint,
+}
+
+impl Peer {
+    pub(super) async fn connect(config: Config) -> Result<Self, String> {
+        let wait = Duration::from_millis(config.timeout_ms.into());
+        let peer = timeout(wait, lookup_host((config.host.as_str(), config.port)))
+            .await
+            .map_err(|_| "Host resolution timed out")?
+            .map_err(|_| "Cannot resolve UDP host")?
+            .map(|mut addr| {
+                addr.set_ip(addr.ip().to_canonical());
+                addr
+            })
+            .find(|addr| {
+                !addr.ip().is_unspecified()
+                    && !addr.ip().is_multicast()
+                    && !matches!(addr.ip(),std::net::IpAddr::V4(v4) if v4.is_broadcast())
+            })
+            .ok_or("Specify a unicast UDP target")?;
+        let auth = match config.version {
+            Version::V2c => Auth::v2c(config.community),
+            Version::V3 => {
+                let user = UsmConfig::new(config.username);
+                let credentials = match config.level {
+                    SecurityLevel::NoAuthNoPriv => user,
+                    SecurityLevel::AuthNoPriv => user
+                        .auth(config.auth, config.auth_password)
+                        .map_err(|_| "Invalid authentication settings")?,
+                    SecurityLevel::AuthPriv => user
+                        .auth_priv(
+                            config.auth,
+                            config.auth_password,
+                            config.privacy,
+                            config.priv_password,
+                        )
+                        .map_err(|_| "Invalid authentication or privacy settings")?,
+                };
+                Auth::from(credentials)
+            }
+        };
+        // Only counters are needed. Do not store packet data or delivery events.
+        let (observer, _) =
+            TransportObserver::channel(1).map_err(|_| "Cannot create UDP observer")?;
+        let endpoint = UdpEndpoint::builder()
+            .bind(if peer.is_ipv6() {
+                "[::]:0"
+            } else {
+                "0.0.0.0:0"
+            })
+            .observer(observer.clone())
+            .spawn()
+            .await
+            .map_err(|_| "Cannot bind UDP socket")?;
+        let handle = endpoint
+            .endpoint()
+            .handle(peer)
+            .map_err(|_| "Cannot prepare UDP peer")?
+            .strict_source(true);
+        let mut builder = ClientBuilder::new(auth)
+            .request_timeout(wait)
+            .exchange_timeout(Some(wait * (config.retries + 1)))
+            .send_timeout(wait)
+            .retry(Retry::fixed(config.retries, Duration::ZERO).map_err(|_| "Invalid retry count")?)
+            .max_oids_per_request(LIMIT)
+            .response_shape_policy(ResponseShapePolicy::Strict);
+        if config.version == Version::V3 {
+            builder = builder.command_context(CommandContext::authoritative(config.context));
+        }
+        let client = builder
+            .with_peer(handle)
+            .map_err(|_| "Cannot prepare SNMP session with these settings")?;
+        Ok(Self {
+            client,
+            observer,
+            _endpoint: endpoint,
+        })
+    }
+
+    async fn read(
+        &self,
+        query: &Query,
+        oids: &[Oid],
+    ) -> async_snmp::Result<(Vec<VarBind>, ResponseMetadata)> {
+        let response = match query.operation {
+            Operation::Get | Operation::Watch => self.client.get_many(oids).await?,
+            Operation::GetNext | Operation::Walk => self.client.get_next_many(oids).await?,
+            Operation::GetBulk | Operation::BulkWalk => {
+                let non_repeaters = if query.operation == Operation::BulkWalk {
+                    0
+                } else {
+                    query.non_repeaters
+                };
+                let response = self
+                    .client
+                    .get_bulk(oids, non_repeaters, query.max_repetitions)
+                    .await?;
+                return Ok((response.varbinds, response.metadata));
+            }
+        };
+        Ok((response.varbinds, response.metadata))
+    }
+}
+
+pub(super) enum Event {
+    Connected(Result<Peer, String>),
+    Tx(Frame),
+    Outcome {
+        frame: Frame,
+        sent: u64,
+        rows: usize,
+        watched: Vec<Oid>,
+    },
+    Done(Result<String, String>, Duration),
+}
+
+pub(super) struct Query {
+    pub operation: Operation,
+    pub oids: Vec<Oid>,
+    pub non_repeaters: u32,
+    pub max_repetitions: u32,
+    pub row_limit: usize,
+}
+
+impl Query {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if !(1..=LIMIT).contains(&self.oids.len())
+            || self.oids.iter().any(|oid| oid.validate_for_wire().is_err())
+        {
+            return Err("Supply 1–256 valid OIDs".into());
+        }
+        if matches!(self.operation, Operation::Walk | Operation::BulkWalk)
+            && (self.oids.len() != 1 || !(1..=10_000).contains(&self.row_limit))
+        {
+            return Err("Walk requires one subtree and a row limit of 1–10000".into());
+        }
+        if matches!(self.operation, Operation::GetBulk | Operation::BulkWalk)
+            && !(1..=100).contains(&self.max_repetitions)
+        {
+            return Err("Use 1–100 max repetitions".into());
+        }
+        if self.operation == Operation::GetBulk && self.non_repeaters as usize > self.oids.len() {
+            return Err("Non-repeaters exceeds the number of OIDs".into());
+        }
+        Ok(())
+    }
+}
+
+// Only protocol codes are shown. Backend diagnostics can contain user data.
+fn describe(error: &Error) -> String {
+    match error.exchange_source() {
+        Error::Snmp {
+            status, location, ..
+        } => format!("Agent error {status:?} at index {}", location.raw_index()),
+        Error::Timeout(_) => "Timeout waiting for an accepted response".into(),
+        Error::Report { status, .. } if !matches!(**status, ReportStatus::Other { .. }) => {
+            format!("SNMPv3 report • {status}")
+        }
+        Error::ResponseShape { .. } | Error::BulkResponseShape { .. } => {
+            "Unexpected response OIDs or cardinality".into()
+        }
+        other => format!("SNMP {} error", other.kind().as_str()),
+    }
+}
+
+pub(super) async fn run(peer: Arc<Peer>, query: Query, tx: mpsc::Sender<Event>) {
+    let started = Instant::now();
+    let result = execute(&peer, &query, &tx).await;
+    let _ = tx.send(Event::Done(result, started.elapsed())).await;
+}
+
+async fn execute(peer: &Peer, q: &Query, tx: &mpsc::Sender<Event>) -> Result<String, String> {
+    let operation = q.operation;
+    let walking = matches!(operation, Operation::Walk | Operation::BulkWalk);
+    let mut total = 0;
+    let mut cursor = q.oids[0].clone();
+    let mut walk_bytes = 0;
+    let mut watch_error = None;
+    loop {
+        let oids = if walking {
+            std::slice::from_ref(&cursor)
+        } else if operation == Operation::Watch {
+            &q.oids[total..(total + 16).min(q.oids.len())]
+        } else {
+            &q.oids
+        };
+        let watched = if operation == Operation::Watch {
+            oids.to_vec()
+        } else {
+            Vec::new()
+        };
+        let request = Frame {
+            id: 0,
+            time: now_utc(),
+            operation,
+            tx: true,
+            received: false,
+            bytes: 0,
+            status: "Pending".into(),
+            latency: None,
+            bindings: oids.iter().cloned().map(VarBind::null).collect(),
+        };
+        tx.send(Event::Tx(request)).await.map_err(|_| "Cancelled")?;
+        let before = peer.observer.stats().sent_message_bytes;
+        let start = Instant::now();
+        let reply = peer.read(q, oids).await;
+        let elapsed = start.elapsed();
+        let sent = peer
+            .observer
+            .stats()
+            .sent_message_bytes
+            .saturating_sub(before);
+        let meta = match &reply {
+            Ok((_, meta)) => Some(meta),
+            Err(error) => error.response_metadata(),
+        };
+        let bytes = meta
+            .into_iter()
+            .flat_map(|m| &m.received_messages)
+            .map(|r| r.info.received_len() as u64)
+            .sum::<u64>();
+        let received = reply.is_ok()
+            || matches!(&reply,Err(e) if matches!(e.exchange_source(),Error::Snmp{..}|Error::Report{..}|Error::ResponseShape{..}|Error::BulkResponseShape{..}));
+        let (bindings, mut error) = match reply {
+            Ok((rows, _)) => (rows, None),
+            Err(e) => (Vec::new(), Some(describe(&e))),
+        };
+        let mut rows = bindings.len();
+        let mut stop = false;
+        if walking && error.is_none() {
+            // Bound the retained payload as well as the number of rows.
+            walk_bytes += bytes;
+            if walk_bytes > 16 * 1024 * 1024 {
+                error = Some("Walk exceeded 16 MiB".into());
+                rows = 0;
+            } else {
+                match walk_page(&q.oids[0], &mut cursor, &bindings, q.row_limit - total) {
+                    Ok((count, end)) => {
+                        rows = count;
+                        stop = end;
+                    }
+                    Err(e) => {
+                        error = Some(e);
+                        rows = 0;
+                    }
+                }
+            }
+        }
+        let frame = Frame {
+            id: 0,
+            time: now_utc(),
+            operation,
+            tx: false,
+            received,
+            bytes,
+            latency: Some(elapsed),
+            status: error
+                .clone()
+                .unwrap_or_else(|| format!("{} bindings", bindings.len())),
+            bindings,
+        };
+        tx.send(Event::Outcome {
+            frame,
+            sent,
+            rows,
+            watched,
+        })
+        .await
+        .map_err(|_| "Cancelled")?;
+        if operation == Operation::Watch {
+            if error.is_some() {
+                watch_error = error;
+            }
+            total = (total + 16).min(q.oids.len());
+            if total < q.oids.len() {
+                continue;
+            }
+            if let Some(e) = watch_error {
+                return Err(e);
+            }
+        } else {
+            if let Some(e) = error {
+                return Err(e);
+            }
+            total += rows;
+            if walking && total == q.row_limit {
+                return Ok(format!("{operation} • row limit reached ({total})"));
+            }
+            if walking && !stop {
+                continue;
+            }
+        }
+        return Ok(format!("{operation} • {total} rows"));
+    }
+}
+
+fn walk_page(
+    root: &Oid,
+    cursor: &mut Oid,
+    bindings: &[VarBind],
+    remaining: usize,
+) -> Result<(usize, bool), String> {
+    if bindings.is_empty() {
+        return Err("Walk returned no bindings".into());
+    }
+    for (i, binding) in bindings.iter().enumerate() {
+        if i == remaining || binding.value.is_exception() || !binding.oid.starts_with(root) {
+            return Ok((i, true));
+        }
+        if binding.oid <= *cursor {
+            return Err("Walk returned a non-increasing OID".into());
+        }
+        cursor.clone_from(&binding.oid);
+    }
+    Ok((bindings.len(), false))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::snmp::Value;
+
+    #[test]
+    fn walk_stops_before_exceptions_and_rejects_stalls() {
+        let root = Oid::from_slice(&[1, 3, 6]);
+        let mut cursor = root.clone();
+        let vb = VarBind::new(root.child(1), Value::Integer(1));
+        let end = VarBind::new(root.child(1), Value::EndOfMibView);
+        assert_eq!(
+            walk_page(&root, &mut cursor, &[vb.clone(), end], 10),
+            Ok((1, true))
+        );
+        assert!(walk_page(&root, &mut cursor, &[vb], 10).is_err());
+        assert!(walk_page(&root, &mut cursor, &[], 10).is_err());
+    }
+}
