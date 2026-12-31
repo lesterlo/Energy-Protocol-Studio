@@ -1,13 +1,16 @@
 """Exercise the privacy scanner and the actual hooks in isolated Git repositories."""
 
+import io
 import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 import zlib
 
 
@@ -112,6 +115,42 @@ class PrivacyTests(unittest.TestCase):
         self.stage()
         self.stage(name=".env." + "local")
         self.scan("--staged", reject=".env.local")
+
+    def archive(self, content=b"public", name="sample", comment="public"):
+        path = self.repo / "source.tar.gz"
+        with tarfile.open(path, "w:gz", pax_headers={"comment": comment}) as archive:
+            member = tarfile.TarInfo(name)
+            member.size = len(content)
+            archive.addfile(member, io.BytesIO(content))
+        return path
+
+    def test_archive_scans_paths_metadata_and_binary_content(self):
+        self.scan("--archive", self.archive())
+        home = "/ho" + "me/" + TERM
+        self.scan("--archive", self.archive(name=home), reject=TERM)
+        self.scan("--archive", self.archive(comment=home), reject=TERM)
+        windows = "Z:" + "\\Users\\" + TERM
+        for content in (
+            b"\xff<dc:title>" + windows.encode() + b"</dc:title>",
+            home.encode("utf-16le"),
+            b"-----BEGIN " + b"PRIVATE KEY-----",
+        ):
+            self.scan("--archive", self.archive(content), reject=TERM)
+        self.env["EPT_PRIVACY_TERMS"] = TERM
+        self.scan("--archive", self.archive(TERM.encode()), reject=TERM)
+
+    def test_archive_scans_compressed_design_metadata(self):
+        design = io.BytesIO()
+        with zipfile.ZipFile(design, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("metadata", "/Us" + "ers/" + TERM)
+        self.assertNotIn(TERM.encode(), design.getvalue())
+        self.scan("--archive", self.archive(design.getvalue(), "sample.figcraft"), reject=TERM)
+
+    def test_archive_rejects_incomplete_or_unreadable_input(self):
+        path = self.archive()
+        path.write_bytes(path.read_bytes()[:-1])
+        self.scan("--archive", path, reject=str(path))
+        self.scan("--archive", self.archive(b"invalid", "sample.figcraft"), reject=TERM)
 
     def test_identities(self):
         self.stage()

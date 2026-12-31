@@ -118,6 +118,7 @@ jobs:
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: desktop
+    concurrency: release-${{ github.ref }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -145,29 +146,50 @@ jobs:
           diff -u <(printf '%s\n' "${packages[@]}" | sort) <(find dist -mindepth 1 -printf '%P\n' | sort)
           for package in "${packages[@]}"; do test -s "dist/$package"; done
 
-          source_dir="EnergyProtocolStudio-$version-source"
-          # Preserve the clean tagged build identity when rebuilding without .git.
-          printf '%s+0.g%.8s\n' "$version" "$(git rev-parse HEAD)" > "$RUNNER_TEMP/BUILD_VERSION"
-          git archive --prefix="$source_dir/" --add-file="$RUNNER_TEMP/BUILD_VERSION" HEAD > project.tar
-          tar -xOf project.tar "$source_dir/BUILD_VERSION" | cmp - "$RUNNER_TEMP/BUILD_VERSION"
-          for library in third_party/libiec61850 third_party/bacnet-stack; do
-            test -s "$library/CMakeLists.txt"
-            git -C "$library" archive --prefix="$source_dir/$library/" "$(git rev-parse "HEAD:$library")" > library.tar
-            tar --concatenate --file=project.tar library.tar
-          done
-          gzip -c project.tar > "dist/$source_dir.tar.gz"
+          bash scripts/package-source.sh "$version"
           cd dist
-          sha256sum "${packages[@]}" "$source_dir.tar.gz" > SHA256SUMS
+          sha256sum "${packages[@]}" "EnergyProtocolStudio-$version-source.tar.gz" > SHA256SUMS
           sha256sum -c SHA256SUMS
-      - name: Create a draft release with the verified assets
+          cat SHA256SUMS
+      - name: Create or refresh the unpublished draft
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Energy Protocol Studio $GITHUB_REF_NAME" \
-            --notes "The source.tar.gz asset includes pinned libiec61850 and bacnet-stack sources. See the README for installation instructions. The Apple Silicon build is ad hoc signed and is not notarized. The unsigned Windows x64 MSI requires a separate Npcap installation only for live GOOSE capture." \
-            dist/*
-          gh release view "$GITHUB_REF_NAME" --json url,isDraft,assets > draft.json
-          jq -r '.url, .assets[].name' draft.json
-          jq -e '.isDraft and (.assets | length == 6 and all(.[]; .state == "uploaded"))' draft.json
-          diff -u <(find dist -type f -printf '%f\n' | sort) <(jq -r '.assets[].name' draft.json | sort)
+          # Include unpublished drafts and reject duplicate or published matches.
+          find_draft() {
+            gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' |
+              jq -cse --arg tag "$GITHUB_REF_NAME" '
+                if length == 0 or any(type != "array") then error("Invalid release list") end |
+                [.[][] | select(.tag_name == $tag)] |
+                if length == 0 then {}
+                elif length == 1 and .[0].draft == true then .[0]
+                else error("Expected at most one release for this tag and it must be a draft") end'
+          }
+
+          expected=$(sha256sum dist/* | jq -Rn '
+            [inputs | split("  dist/") | {name: .[1], digest: ("sha256:" + .[0])}] | sort_by(.name)')
+          draft=$(find_draft)
+          id=$(jq -r '.id' <<< "$draft")
+          # Check both the remote tag object and the commit it resolves to.
+          remote=$(gh api "repos/{owner}/{repo}/git/ref/tags/$GITHUB_REF_NAME" --jq .object.sha)
+          test "$remote" = "$(git rev-parse "$GITHUB_REF")"
+          test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$(git rev-parse HEAD)"
+          if [[ "$draft" == '{}' ]]; then
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+              --title "Energy Protocol Studio $GITHUB_REF_NAME" \
+              --notes "The source.tar.gz asset includes pinned libiec61850 and bacnet-stack sources. See the README for installation instructions. The Apple Silicon build is ad hoc signed and is not notarized. The unsigned Windows x64 MSI requires a separate Npcap installation only for live GOOSE capture." \
+              dist/*
+          else
+            jq -e --argjson expected "$expected" '
+              (.assets | map(.name) | sort) == ($expected | map(.name))
+              or error("Unexpected draft asset set")' <<< "$draft"
+            gh release upload "$GITHUB_REF_NAME" --clobber dist/*
+          fi
+
+          draft=$(find_draft)
+          jq -e --argjson id "$id" --argjson expected "$expected" '
+            ($id == null or .id == $id) and
+            (.assets | all(.state == "uploaded")) and
+            (.assets | map({name, digest}) | sort_by(.name)) == $expected' <<< "$draft"
+          jq -r '"Verified draft release ID \(.id)"' <<< "$draft"

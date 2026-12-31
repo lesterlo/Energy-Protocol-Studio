@@ -45,7 +45,7 @@ sudo apt-get install build-essential cmake git perl ca-certificates openssl pkg-
 
 Use an X11 or Wayland desktop with a wgpu-compatible graphics driver on Linux. SCL import and CSV export use the desktop's XDG file chooser portal. macOS uses Metal and native file dialogs.
 
-From the repository root, initialize the pinned dependencies and build the app. Skip the Git command when using the release's `EnergyProtocolStudio-<version>-source.tar.gz` archive, which already includes libiec61850 and bacnet-stack.
+From the repository root, initialize the pinned dependencies and build the app. Skip the Git command when using the release's `EnergyProtocolStudio-<version>-source.tar.gz` archive, which includes the required sources from both libraries.
 
 ```sh
 git submodule update --init third_party/libiec61850 third_party/bacnet-stack
@@ -565,7 +565,13 @@ These checks do not establish protocol conformance or interoperability with a pa
 
 Pushes to `main` upload test packages as [Desktop CI artifacts](https://github.com/lesterlo/Energy-Protocol-Studio/actions/workflows/ci.yml). To prepare a release, update the workspace version in `Cargo.toml` and refresh `Cargo.lock`. Push a matching `vX.Y.Z` tag on the release commit.
 
-After tests and packaging pass on Ubuntu 24.04, macOS 15 Apple Silicon and Windows Server 2025 x64, GitHub Actions creates a **draft** release. Review the Debian package, AppImage, Apple Silicon DMG, Windows x64 MSI, `SHA256SUMS` and the source tarball with the pinned libiec61850 and bacnet-stack submodules before publishing manually.
+After tests and packaging pass on Ubuntu 24.04, macOS 15 Apple Silicon and Windows Server 2025 x64, GitHub Actions creates a **draft** release with the Debian package, AppImage, Apple Silicon DMG, Windows x64 MSI, source tarball and `SHA256SUMS`.
+
+To reproduce the source packaging step for `v0.1.0`, check out the tag with its pinned submodules and run `bash scripts/package-source.sh 0.1.0` on Linux. The archive contains the tagged project, `BUILD_VERSION` and selected sources, build files, test inputs and licenses from both libraries. This excludes upstream demo keys and unrelated tests. The privacy scanner checks archive paths, metadata and contents before the tarball enters `dist/`. The history check covers the project and submodule references. It does not scan the separate upstream histories.
+
+To rebuild an **unpublished** draft at the same commit, rerun its tag workflow. For a corrected commit, review the changes and push the updated tag only while the release remains a draft. CI checks that the tag still points to the build and that a single matching draft has exactly the six expected assets. It replaces the files, preserves the title and notes, and verifies the uploaded SHA-256 digests. For a published release, use a new version and tag.
+
+Compare the draft's `SHA256SUMS` with the CI log, verify the downloaded files, and unpack and inspect every package and the source archive before publishing manually.
 
 ## License
 

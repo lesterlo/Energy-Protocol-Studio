@@ -1,10 +1,14 @@
-"""Check staged Git objects, a commit message or HEAD's history without echoing content."""
+"""Check staged Git objects, a source archive, a message or Git history without echoing content."""
 
+import gzip
+import io
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
+import zipfile
 import zlib
 
 
@@ -99,12 +103,45 @@ class Scanner:
         if not match or not PUBLIC_EMAIL.fullmatch(match[1]):
             raise Finding(f"{location} needs a public noreply or test email")
 
-    def file(self, mode, oid, name, location):
+    def filename(self, name, location):
         self.check(name, location)
         if PRIVATE_NAME.fullmatch(os.fsdecode(name.rsplit(b"/", 1)[-1])):
             raise Finding(f"{location} has a private filename")
+
+    def file(self, mode, oid, name, location):
+        self.filename(name, location)
         if mode != b"160000":  # Gitlink contents belong to another repository.
             self.objects[oid] = "blob"
+
+    def archive(self, path):
+        # Read through the gzip trailer to validate the checksum before scanning.
+        data = gzip.decompress(path.read_bytes())
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+            files = 0
+            offset = 0
+            for i, member in enumerate(archive, 1):
+                location = f"archive entry {i}"
+                self.filename(os.fsencode(member.name), location)
+                # Include extended and global PAX headers, not just the resolved name.
+                self.check(data[offset:member.offset_data], location)
+                offset = member.offset_data + member.size
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    raise Finding(f"{location} is not a regular file")
+                files += 1
+                content = archive.extractfile(member).read()
+                self.check(without_pixels(content), location)
+                # Design documents are ZIP containers with compressed metadata.
+                if member.name.endswith(".figcraft") or content.startswith(b"PK\x03\x04"):
+                    with zipfile.ZipFile(io.BytesIO(content)) as design:
+                        for item in design.infolist():
+                            self.filename(os.fsencode(item.filename), location)
+                            self.check(without_pixels(design.read(item)), location)
+            # tarfile otherwise stops silently at the first invalid or zero header.
+            tail = data[archive.offset:]
+            if not files or len(tail) < 1024 or any(tail):
+                raise Finding("invalid or incomplete source archive")
 
     def staged(self):
         for role in ("AUTHOR", "COMMITTER"):
@@ -181,11 +218,14 @@ def main(args):
         scanner.staged()
     elif args == ["--history"]:
         scanner.history()
+    elif len(args) == 2 and args[0] == "--archive":
+        scanner.archive(Path(args[1]))
+        return
     elif len(args) == 2 and args[0] == "--message":
         scanner.check(Path(args[1]).read_bytes(), "commit message")
         return
     else:
-        raise Finding("run check_privacy.py --staged | --message FILE | --history")
+        raise Finding("run check_privacy.py --staged | --message FILE | --history | --archive FILE")
     scanner.check(git("branch", "--show-current"), "branch")
     scanner.inspect_objects()
 
@@ -197,4 +237,4 @@ if __name__ == "__main__":
         sys.exit(f"Privacy check failed ({error})")
     except Exception:
         # Git and filesystem errors can themselves include sensitive paths or data.
-        sys.exit("Privacy check failed (unable to read Git data, terms or message)")
+        sys.exit("Privacy check failed (unable to read Git data, terms, archive or message)")
